@@ -1068,6 +1068,7 @@ body.is-gestor .admin-only,.body.is-sdr .admin-only{display:none!important}
   <div class="tabs" id="fin-tabs">
     <button class="tab active" onclick="switchFinTab('receitas',this)">Receitas</button>
     <button class="tab" onclick="switchFinTab('despesas',this)">Despesas</button>
+    <button class="tab" onclick="switchFinTab('pagauto',this)">💳 Pag. Automático</button>
   </div>
   <div id="fin-receitas">
     <div class="arow">
@@ -1095,6 +1096,17 @@ body.is-gestor .admin-only,.body.is-sdr .admin-only{display:none!important}
       <tbody id="despesas-tbody"></tbody>
     </table></div>
   </div>
+  <div id="fin-pagauto" style="display:none">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+      <div>
+        <div style="font-size:14px;font-weight:700">💳 Pagamento Automático</div>
+        <div style="font-size:12px;color:var(--text-3);margin-top:2px">Clientes com cobrança automática ativa — controle de plataforma e validade</div>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="openPagAutoModal()">+ Novo</button>
+    </div>
+    <div id="pagauto-lista"></div>
+  </div>
+
 </div>
 
 <!-- ══════════════════════════════════════════════════════════════
@@ -2781,11 +2793,11 @@ let systemUsers = S.load('systemUsers',[
   {id:'su3',name:'Matheus',email:'matheus@impactmidia.com',password:'matheus123',role:'Gestor',level:'gestor',color:'#16a34a'},
   {id:'su4',name:'Letícia',email:'leticia@impactmidia.com',password:'gestoraleticia$',role:'Gestora',level:'gestor',color:'#db2777'},
   {id:'su5',name:'SDR',email:'sdr@impactmidia.com',password:'sdr2025',role:'SDR',level:'sdr',color:'#f59e0b'},
-  {id:'su7',name:'Sara',email:'sara@impactmidia.com',password:'sara2026cs',role:'Customer Success',level:'cs',color:'#e11d48'},
+  {id:'su7',name:'Isabelle',email:'isabelle@impactmidia.com',password:'isabelle2026cs',role:'Customer Success',level:'cs',color:'#e11d48'},
 ]);
 // Garante que usuários obrigatórios sempre existam (mesmo se localStorage estiver desatualizado)
 const _requiredUsers=[
-  {id:'su7',name:'Sara',email:'sara@impactmidia.com',password:'sara2026cs',role:'Customer Success',level:'cs',color:'#e11d48'},
+  {id:'su7',name:'Isabelle',email:'isabelle@impactmidia.com',password:'isabelle2026cs',role:'Customer Success',level:'cs',color:'#e11d48'},
 ];
 _requiredUsers.forEach(u=>{if(!systemUsers.find(x=>x.id===u.id))systemUsers.push(u);});
 let currentSystemUser = null;
@@ -3173,7 +3185,7 @@ function doLogin(){
       {id:'su4',name:'Letícia',email:'leticia@impactmidia.com',password:'gestoraleticia$',role:'Gestora',level:'gestor',color:'#db2777'},
       {id:'su5',name:'SDR',email:'sdr@impactmidia.com',password:'sdr2025',role:'SDR',level:'sdr',color:'#f59e0b'},
       {id:'su6',name:'Marina',email:'marina@impactmidia.com',password:'marina123',role:'Gestora',level:'gestor',color:'#0891b2'},
-      {id:'su7',name:'Sara',email:'sara@impactmidia.com',password:'sara2026cs',role:'Customer Success',level:'cs',color:'#e11d48'},
+      {id:'su7',name:'Isabelle',email:'isabelle@impactmidia.com',password:'isabelle2026cs',role:'Customer Success',level:'cs',color:'#e11d48'},
     ];
     // Merge: adiciona quem falta e CORRIGE senha de quem já existe (prioridade ao DEFAULTS)
     DEFAULTS.forEach(d=>{
@@ -5413,11 +5425,190 @@ function renderFinanceiro(){
     </tr>`).join('');
   }
 }
+
+// ══════════════ PAGAMENTO AUTOMÁTICO ══════════════
+
+function getPagAutos(){
+  return S.load('pag_autos',[]);
+}
+function savePagAutos(arr){
+  S.save('pag_autos',arr);
+}
+
+function renderPagAutoLista(){
+  const lista=getPagAutos();
+  const wrap=document.getElementById('pagauto-lista');
+  if(!wrap)return;
+  const hoje=new Date();hoje.setHours(0,0,0,0);
+
+  if(!lista.length){
+    wrap.innerHTML=`<div style="text-align:center;padding:40px;color:var(--text-3);font-size:13px">
+      <div style="font-size:32px;margin-bottom:12px">💳</div>
+      <div>Nenhum pagamento automático cadastrado ainda.</div>
+      <div style="margin-top:6px;font-size:12px">Clique em "+ Novo" para adicionar.</div>
+    </div>`;
+    return;
+  }
+
+  // Separar ativos x encerrados
+  const ativos=lista.filter(p=>!p.fim||(new Date(p.fim+'T00:00:00')>=hoje));
+  const encerrados=lista.filter(p=>p.fim&&new Date(p.fim+'T00:00:00')<hoje);
+
+  const renderCard=(p)=>{
+    const fimDate=p.fim?new Date(p.fim+'T00:00:00'):null;
+    const diasRestantes=fimDate?Math.round((fimDate-hoje)/(1000*60*60*24)):null;
+    const vencido=diasRestantes!==null&&diasRestantes<0;
+    const alertaRenovacao=diasRestantes!==null&&diasRestantes>=0&&diasRestantes<=30;
+    const clienteNome=p.client_name||'—';
+
+    let statusBadge='';
+    if(vencido){
+      statusBadge=`<span style="background:#fef2f2;border:1px solid #fca5a5;color:#dc2626;font-size:10px;font-weight:700;padding:2px 8px;border-radius:20px">⚠️ Vencido — Recadastrar</span>`;
+    } else if(alertaRenovacao){
+      statusBadge=`<span style="background:#fffbeb;border:1px solid #fcd34d;color:#d97706;font-size:10px;font-weight:700;padding:2px 8px;border-radius:20px">⏰ Vence em ${diasRestantes} dia${diasRestantes!==1?'s':''}</span>`;
+    } else if(diasRestantes!==null){
+      statusBadge=`<span style="background:#f0fdf4;border:1px solid #86efac;color:#16a34a;font-size:10px;font-weight:700;padding:2px 8px;border-radius:20px">✅ Ativo — ${diasRestantes}d restantes</span>`;
+    } else {
+      statusBadge=`<span style="background:#f0fdf4;border:1px solid #86efac;color:#16a34a;font-size:10px;font-weight:700;padding:2px 8px;border-radius:20px">✅ Sem vencimento</span>`;
+    }
+
+    const fmtDate=d=>d?new Date(d+'T00:00:00').toLocaleDateString('pt-BR'):'—';
+    const borderColor=vencido?'#dc2626':alertaRenovacao?'#d97706':'#e5e7eb';
+
+    return`<div style="background:var(--surface);border:1.5px solid ${borderColor};border-radius:12px;padding:16px 18px;margin-bottom:10px">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <div style="flex:1;min-width:200px">
+          <div style="font-size:14px;font-weight:700;color:var(--text);margin-bottom:4px">${clienteNome}</div>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px">
+            <span style="font-size:12px;color:var(--text-3)">🏦 <strong>${p.plataforma||'—'}</strong></span>
+            <span style="font-size:12px;color:var(--text-3)">📅 Início: <strong>${fmtDate(p.inicio)}</strong></span>
+            <span style="font-size:12px;color:var(--text-3)">📅 Fim: <strong>${fmtDate(p.fim)}</strong></span>
+          </div>
+          ${p.obs?`<div style="font-size:11px;color:var(--text-3);font-style:italic">${p.obs}</div>`:''}
+        </div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px">
+          ${statusBadge}
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-secondary btn-sm" onclick="openPagAutoModal('${p.id}')">Editar</button>
+            <button class="btn btn-sm" style="color:#dc2626;border-color:#dc2626" onclick="deletePagAuto('${p.id}')">Remover</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  };
+
+  let html='';
+  if(ativos.length){
+    html+=`<div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">Ativos (${ativos.length})</div>`;
+    html+=ativos.sort((a,b)=>{
+      const da=a.fim?new Date(a.fim+'T00:00:00').getTime():Infinity;
+      const db=b.fim?new Date(b.fim+'T00:00:00').getTime():Infinity;
+      return da-db;
+    }).map(renderCard).join('');
+  }
+  if(encerrados.length){
+    html+=`<div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em;margin:18px 0 10px">Encerrados (${encerrados.length})</div>`;
+    html+=encerrados.map(renderCard).join('');
+  }
+  wrap.innerHTML=html;
+}
+
+function openPagAutoModal(id){
+  const lista=getPagAutos();
+  const p=id?lista.find(x=>x.id===id):null;
+  const activeClients=clients.filter(c=>c.status==='ativo').sort((a,b)=>a.company_name.localeCompare(b.company_name));
+  const clientOpts=activeClients.map(c=>`<option value="${c.id}" data-name="${c.company_name}" ${p&&p.client_id===c.id?'selected':''}>${c.company_name}</option>`).join('');
+
+  const html=`
+  <div class="mhdr"><div class="mtitle">${p?'Editar':'Novo'} Pagamento Automático</div><button class="mclose" onclick="closeModal('pagauto-modal')">×</button></div>
+  <div class="mbody" style="display:flex;flex-direction:column;gap:14px">
+    <div>
+      <label class="lbl">Cliente *</label>
+      <select class="inp" id="pam-client" style="width:100%">
+        <option value="">Selecione...</option>
+        ${clientOpts}
+      </select>
+    </div>
+    <div>
+      <label class="lbl">Plataforma *</label>
+      <select class="inp" id="pam-plataforma" style="width:100%">
+        ${['Asaas','Stripe','PagSeguro','Mercado Pago','Iugu','Vindi','Outro'].map(pl=>`<option ${p&&p.plataforma===pl?'selected':''}>${pl}</option>`).join('')}
+      </select>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div>
+        <label class="lbl">Data de início *</label>
+        <input type="date" class="inp" id="pam-inicio" value="${p?.inicio||''}" style="width:100%;box-sizing:border-box"/>
+      </div>
+      <div>
+        <label class="lbl">Data de fim <span style="font-size:10px;color:var(--text-3)">(deixe vazio = sem vencimento)</span></label>
+        <input type="date" class="inp" id="pam-fim" value="${p?.fim||''}" style="width:100%;box-sizing:border-box"/>
+      </div>
+    </div>
+    <div>
+      <label class="lbl">Observação</label>
+      <input type="text" class="inp" id="pam-obs" placeholder="Ex: cartão do cliente, parcelado em 12x..." value="${p?.obs||''}" style="width:100%;box-sizing:border-box"/>
+    </div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:4px">
+      <button class="btn btn-secondary" onclick="closeModal('pagauto-modal')">Cancelar</button>
+      <button class="btn btn-primary" onclick="savePagAutoForm('${p?.id||''}')">Salvar</button>
+    </div>
+  </div>`;
+
+  let modal=document.getElementById('pagauto-modal');
+  if(!modal){
+    modal=document.createElement('div');
+    modal.id='pagauto-modal';
+    modal.className='modal';
+    modal.innerHTML='<div class="mcard" style="max-width:500px;width:95%"><div id="pagauto-modal-body"></div></div>';
+    document.body.appendChild(modal);
+    modal.addEventListener('click',e=>{if(e.target===modal)closeModal('pagauto-modal');});
+  }
+  document.getElementById('pagauto-modal-body').innerHTML=html;
+  modal.style.display='flex';
+}
+
+function savePagAutoForm(editId){
+  const clientEl=document.getElementById('pam-client');
+  const clientId=clientEl.value;
+  const clientName=clientEl.options[clientEl.selectedIndex]?.getAttribute('data-name')||clientEl.options[clientEl.selectedIndex]?.text||'';
+  const plataforma=document.getElementById('pam-plataforma').value;
+  const inicio=document.getElementById('pam-inicio').value;
+  const fim=document.getElementById('pam-fim').value;
+  const obs=document.getElementById('pam-obs').value.trim();
+
+  if(!clientId){showToast('⚠️ Selecione o cliente');return;}
+  if(!plataforma){showToast('⚠️ Selecione a plataforma');return;}
+  if(!inicio){showToast('⚠️ Informe a data de início');return;}
+
+  const lista=getPagAutos();
+  if(editId){
+    const idx=lista.findIndex(x=>x.id===editId);
+    if(idx>=0)lista[idx]={...lista[idx],client_id:clientId,client_name:clientName,plataforma,inicio,fim,obs};
+  } else {
+    lista.push({id:'pa'+Date.now().toString(36),client_id:clientId,client_name:clientName,plataforma,inicio,fim,obs,created_at:new Date().toISOString()});
+  }
+  savePagAutos(lista);
+  closeModal('pagauto-modal');
+  renderPagAutoLista();
+  showToast('✅ Pagamento automático salvo!');
+}
+
+function deletePagAuto(id){
+  if(!confirm('Remover este registro de pagamento automático?'))return;
+  const lista=getPagAutos().filter(x=>x.id!==id);
+  savePagAutos(lista);
+  renderPagAutoLista();
+  showToast('🗑 Registro removido');
+}
+
 function switchFinTab(tab,el){
   document.querySelectorAll('#fin-tabs .tab').forEach(t=>t.classList.remove('active'));
   el.classList.add('active');
   document.getElementById('fin-receitas').style.display=tab==='receitas'?'block':'none';
   document.getElementById('fin-despesas').style.display=tab==='despesas'?'block':'none';
+  document.getElementById('fin-pagauto').style.display=tab==='pagauto'?'block':'none';
+  if(tab==='pagauto')renderPagAutoLista();
 }
 function onRevTipoChange(tipo){
   const descWrap=document.getElementById('rf-desc-wrap');
@@ -6705,25 +6896,26 @@ function renderGestorDashboard(){
   </div>`).join('');
 
   // Status list — who needs attention
-  const statusColors={saudavel:'#16a34a',atencao:'#d97706',risco:'#dc2626'};
-  const statusLabels={saudavel:'🟢 Saudável',atencao:'🟡 Atenção',risco:'🔴 Risco'};
+  const statusColors={baixo:'#16a34a',medio:'#d97706',alto:'#dc2626'};
+  const statusLabels={baixo:'🟢 Saudável',medio:'🟡 Atenção',alto:'🔴 Em Risco'};
   const phaseLabels={contrato:'Onboarding',planejamento:'Planejamento',criacao:'Criação',lancamento:'Lançamento',otimizacao:'Otimização',escala:'Escala',manutencao:'Manutenção'};
 
   // Sort: risco first, then atencao, then saudavel
+  // Sort usando churn_risk (fonte de verdade CS)
   const sortedActive=[...active].sort((a,b)=>{
-    const order={risco:0,atencao:1,saudavel:2,'':3};
-    return (order[a.cd_health||'']||3)-(order[b.cd_health||'']||3);
+    const order={alto:0,medio:1,baixo:2,'':3};
+    return (order[a.churn_risk||'']||3)-(order[b.churn_risk||'']||3);
   });
 
   document.getElementById('gestor-status-list').innerHTML=sortedActive.length
     ?sortedActive.map(c=>`
       <div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);cursor:pointer;transition:.15s" onmouseover="this.style.background='var(--surface-2)'" onmouseout="this.style.background=''" onclick="openClientDetail('${c.id}')">
-        <div style="width:8px;height:8px;border-radius:50%;background:${statusColors[c.cd_health]||'#9ca3af'};flex-shrink:0"></div>
+        <div style="width:8px;height:8px;border-radius:50%;background:${statusColors[c.churn_risk]||'#9ca3af'};flex-shrink:0"></div>
         <div style="flex:1;min-width:0">
           <div style="font-size:13px;font-weight:600;color:var(--text)">${c.company_name}</div>
           <div style="font-size:11px;color:var(--text-3)">${c.niche||'—'}${c.project_phase?' · '+( phaseLabels[c.project_phase]||c.project_phase):''}</div>
         </div>
-        <span style="font-size:11px;font-weight:600;color:${statusColors[c.cd_health]||'var(--text-3)'}">${statusLabels[c.cd_health]||'Sem status'}</span>
+        <span style="font-size:11px;font-weight:600;color:${statusColors[c.churn_risk]||'var(--text-3)'}">${statusLabels[c.churn_risk]||'Sem status'}</span>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
       </div>`).join('')
     :'<div style="font-size:13px;color:var(--text-3);padding:16px 0">Nenhum cliente ativo atribuído a você ainda.</div>';
@@ -6923,9 +7115,10 @@ function openClientDetail(id){
   const mu=systemUsers.find(u=>u.name===managerName);
   document.getElementById('cd-title').textContent=c.company_name;
   document.getElementById('cd-sub').textContent=[c.contact_name,c.niche,c.city].filter(Boolean).join(' · ');
-  const healthMap={saudavel:{cls:'b-green',label:'🟢 Saudável'},atencao:{cls:'b-yellow',label:'🟡 Atenção'},risco:{cls:'b-red',label:'🔴 Risco'}};
-  const hs=healthMap[c.cd_health];
-  document.getElementById('cd-health-badge').innerHTML=hs?`<span class="badge ${hs.cls}">${hs.label}</span>`:'';
+  // Badge de farol CS (churn_risk) — visível para todos que acessam o cliente
+  const farolMap={baixo:{emoji:'🟢',label:'Saudável',cor:'#16a34a',bg:'rgba(22,163,74,.12)'},medio:{emoji:'🟡',label:'Atenção',cor:'#d97706',bg:'rgba(217,119,6,.12)'},alto:{emoji:'🔴',label:'Em Risco',cor:'#dc2626',bg:'rgba(220,38,38,.12)'}};
+  const fr=farolMap[c.churn_risk];
+  document.getElementById('cd-health-badge').innerHTML=fr?`<span style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:${fr.cor};background:${fr.bg};padding:4px 12px;border-radius:20px">${fr.emoji} ${fr.label}</span>`:'';
   document.getElementById('cd-manager-badge').innerHTML=mu?`<span style="font-size:12px;font-weight:700;color:${mu.color};background:${mu.color}18;padding:3px 10px;border-radius:20px">${mu.name}</span>`:'';
   switchClientTab('resumo',document.querySelector('.client-tabs-bar .client-tab'));
 }
@@ -7773,8 +7966,33 @@ function renderFarolAdmin(){
   const farolIcon={baixo:'🟢',medio:'🟡',alto:'🔴'};
   const fmtData=s=>{if(!s)return'—';const[y,m,d]=s.split('-');return`${d}/${m}`;};
 
-  body.innerHTML=displayCs.map(cs=>{
+  // Banner de clientes que precisam de intervenção do head
+  const precisamHead=ativos.filter(c=>(c.cd_cs||{}).intervencao_head==='sim');
+  const headBanner=precisamHead.length?`
+    <div style="background:rgba(220,38,38,.08);border:2px solid rgba(220,38,38,.4);border-radius:12px;padding:14px 18px;margin-bottom:16px">
+      <div style="font-size:13px;font-weight:800;color:#dc2626;margin-bottom:8px">🚨 Clientes que necessitam intervenção do head (${precisamHead.length})</div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        ${precisamHead.map(c=>{
+          const cs2=c.cd_cs||{};
+          const csNome=(systemUsers.find(u=>u.id===c.cs_id)||{}).name||'—';
+          const farolLabel=c.churn_risk==='baixo'?'🟢 Saudável':c.churn_risk==='medio'?'🟡 Atenção':c.churn_risk==='alto'?'🔴 Em risco':'⬜ Sem farol';
+          const motivoLabels={engajado:'Cliente engajado',distante:'Ficou distante',cancelou_reuniao:'Cancelou reuniões',questiona_valor:'Questiona valor',mencionou_cancelar:'Mencionou cancelar',outra_agencia:'Busca outra agência',insatisfacao_recorrente:'Insatisfação recorrente',outro:'Outro'};
+          return`<div style="background:var(--surface);border-radius:8px;padding:10px 14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+            <div style="flex:1;min-width:140px">
+              <div style="font-size:13px;font-weight:700;color:var(--text)">${c.company_name}</div>
+              <div style="font-size:11px;color:var(--text-3)">CS: ${csNome} · ${farolLabel}</div>
+            </div>
+            ${cs2.farol_motivo?`<span style="font-size:11px;background:rgba(220,38,38,.1);color:#dc2626;border-radius:6px;padding:3px 8px;font-weight:600">${motivoLabels[cs2.farol_motivo]||cs2.farol_motivo}</span>`:''}
+            ${cs2.farol_justificativa?`<div style="width:100%;font-size:11px;color:var(--text-2);font-style:italic">"${cs2.farol_justificativa}"</div>`:''}
+            ${cs2.farol_ultima_revisao?`<span style="font-size:10px;color:var(--text-3)">Classificado em ${cs2.farol_ultima_revisao.split('-').reverse().join('/')}</span>`:''}
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`:'' ;
+
+  body.innerHTML=headBanner+displayCs.map(cs=>{
     const carteira=ativos.filter(c=>c.cs_id===cs.id).sort((a,b)=>a.company_name.localeCompare(b.company_name,'pt-BR'));
+    const motivoLabels={engajado:'Engajado',distante:'Distante',cancelou_reuniao:'Cancelou reuniões',questiona_valor:'Questiona valor',mencionou_cancelar:'Menciona cancelar',outra_agencia:'Outra agência',insatisfacao_recorrente:'Insatisfação',outro:'Outro'};
     return`<div class="card" style="margin-bottom:16px">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px">
         <div>
@@ -7787,7 +8005,7 @@ function renderFarolAdmin(){
         ? `<div style="text-align:center;padding:24px;color:var(--text-3);font-size:13px">Nenhum cliente atribuído — clique em "Editar carteira" para atribuir.</div>`
         : `<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:12px">
           <thead><tr>
-            ${['Cliente','Farol','NPS','Últ. Feedback','Próx. Reunião','Vídeo Reunião','MRR'].map(h=>`<th style="text-align:left;padding:8px 12px;background:var(--surface-2);border-bottom:1px solid var(--border);color:var(--text-3);font-size:10px;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap">${h}</th>`).join('')}
+            ${['Cliente','Farol','Motivo','Classificado em','NPS','Últ. Feedback','Próx. Reunião','Vídeo','MRR'].map(h=>`<th style="text-align:left;padding:8px 12px;background:var(--surface-2);border-bottom:1px solid var(--border);color:var(--text-3);font-size:10px;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap">${h}</th>`).join('')}
           </tr></thead>
           <tbody>
             ${carteira.map(c=>{
@@ -7795,26 +8013,22 @@ function renderFarolAdmin(){
               const cs2=c.cd_cs||{};
               const nps=cs2.nps_atual!=null?Number(cs2.nps_atual):null;
               const npsColor=nps==null?'var(--text-3)':nps>=9?'#16a34a':nps>=7?'#d97706':'#dc2626';
-              // Último feedback semanal
               const ultFeed=cs2.ultimo_feedback_semanal;
               const diasFeed=ultFeed?Math.round((hoje-new Date(ultFeed+'T00:00:00'))/(864e5)):null;
               const feedColor=diasFeed==null?'var(--text-3)':diasFeed<=7?'#16a34a':diasFeed<=14?'#d97706':'#dc2626';
-              const feedTxt=ultFeed?`${fmtData(ultFeed)} <span style="color:${feedColor}">(${diasFeed}d atrás)</span>`:'<span style="color:#dc2626">—</span>';
-              // Próxima reunião de resultados agendada
+              const feedTxt=ultFeed?`${fmtData(ultFeed)} <span style="color:${feedColor}">(${diasFeed}d)</span>`:'<span style="color:#dc2626">—</span>';
               const proxReun=csReunioes.filter(r=>r.clientId===c.id&&r.data>=hojeStr).sort((a,b)=>a.data.localeCompare(b.data))[0]||null;
               const proxReunTxt=proxReun?`${fmtData(proxReun.data)}${proxReun.horario?' '+proxReun.horario:''}`:'<span style="color:var(--text-3)">—</span>';
-              // Último vídeo de reunião
               const ultimaReunComVideo=csReunioes.filter(r=>r.clientId===c.id&&r.videoUrl).sort((a,b)=>b.data.localeCompare(a.data))[0]||null;
-              const videoTxt=ultimaReunComVideo
-                ?`<a href="${ultimaReunComVideo.videoUrl}" target="_blank" style="color:var(--brand);text-decoration:none;font-weight:600" title="${fmtData(ultimaReunComVideo.data)}">▶ Ver vídeo</a>`
-                :'<span style="color:var(--text-3)">—</span>';
-              // Cor farol
-              const farolBadge=fr
-                ?`<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:${farolColor[fr]||'var(--text-3)'};background:${fr==='baixo'?'rgba(22,163,74,.12)':fr==='medio'?'rgba(217,119,6,.12)':'rgba(220,38,38,.12)'};border-radius:6px;padding:3px 8px">${farolIcon[fr]} ${fr==='baixo'?'Saudável':fr==='medio'?'Atenção':'Em risco'}</span>`
-                :`<span style="font-size:11px;color:var(--text-3)">⬜ Sem farol</span>`;
+              const videoTxt=ultimaReunComVideo?`<a href="${ultimaReunComVideo.videoUrl}" target="_blank" style="color:var(--brand);text-decoration:none;font-weight:600">▶ Ver</a>`:'<span style="color:var(--text-3)">—</span>';
+              const farolBadge=fr?`<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:${farolColor[fr]||'var(--text-3)'};background:${fr==='baixo'?'rgba(22,163,74,.12)':fr==='medio'?'rgba(217,119,6,.12)':'rgba(220,38,38,.12)'};border-radius:6px;padding:3px 8px">${farolIcon[fr]} ${fr==='baixo'?'Saudável':fr==='medio'?'Atenção':'Em risco'}${cs2.intervencao_head==='sim'?'<span title="Necessita intervenção do head" style="margin-left:3px">🚨</span>':''}</span>`:`<span style="font-size:11px;color:var(--text-3)">⬜ —</span>`;
+              const motivoTxt=cs2.farol_motivo?`<span style="font-size:10px;color:var(--text-2)">${motivoLabels[cs2.farol_motivo]||cs2.farol_motivo}</span>`:'<span style="color:var(--text-3)">—</span>';
+              const classificadoEm=cs2.farol_ultima_revisao?cs2.farol_ultima_revisao.split('-').reverse().slice(0,2).join('/'):'<span style="color:var(--text-3)">—</span>';
               return`<tr style="transition:background .15s" onmouseover="this.style.background='var(--surface-2)'" onmouseout="this.style.background=''">
                 <td style="padding:8px 12px;border-bottom:1px solid var(--border);font-weight:600;color:var(--text)">${c.company_name}</td>
                 <td style="padding:8px 12px;border-bottom:1px solid var(--border)">${farolBadge}</td>
+                <td style="padding:8px 12px;border-bottom:1px solid var(--border)">${motivoTxt}</td>
+                <td style="padding:8px 12px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-3)">${classificadoEm}</td>
                 <td style="padding:8px 12px;border-bottom:1px solid var(--border);font-weight:700;color:${npsColor}">${nps!=null?nps:'<span style="color:var(--text-3)">—</span>'}</td>
                 <td style="padding:8px 12px;border-bottom:1px solid var(--border);font-size:11px">${feedTxt}</td>
                 <td style="padding:8px 12px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text)">${proxReunTxt}</td>
@@ -8062,33 +8276,47 @@ function renderCs(){
     <!-- KPIs dashboard -->
     <div id="cs-kpis-wrap"></div>
 
+    <!-- Container da ficha individual (oculto por padrão) -->
+    <div id="cs-ficha-cliente" style="display:none"></div>
+
     <!-- TABS -->
     <div class="client-tabs-bar" style="margin-bottom:16px;flex-wrap:wrap;gap:4px">
-      <button class="client-tab active" onclick="csSetTab('farol',this)">🚦 Farol</button>
+      <button class="client-tab active" onclick="csSetTab('visaogeral',this)">🏠 Visão Geral</button>
+      <button class="client-tab" onclick="csSetTab('farol',this)">🚦 Farol</button>
       <button class="client-tab" onclick="csSetTab('carteira',this)">🗂 Carteira</button>
-      <button class="client-tab" onclick="csSetTab('kanban',this)">📌 Fases</button>
       <button class="client-tab" onclick="csSetTab('renovacoes',this)">🔄 Renovações</button>
-      <button class="client-tab" onclick="csSetTab('tarefas',this)">✅ Tarefas</button>
       <button class="client-tab" onclick="csSetTab('oportunidades',this)">💡 Oportunidades</button>
-      <button class="client-tab" onclick="csSetTab('reunioes',this)">📅 Reuniões de Resultados</button>
-      <button class="client-tab" onclick="csSetTab('rotina',this)">📆 Rotina Semanal</button>
+      <button class="client-tab" onclick="csSetTab('reunioes',this)">📅 Reuniões</button>
       <button class="client-tab" style="position:relative" onclick="csSetTab('alertas',this)">🔔 Alertas${totalAlertas>0?`<span style="position:absolute;top:2px;right:2px;background:#dc2626;color:#fff;border-radius:50%;width:16px;height:16px;font-size:9px;display:flex;align-items:center;justify-content:center;font-weight:700">${totalAlertas}</span>`:''}</button>
+      <button class="client-tab" onclick="csSetTab('kanban',this)" style="opacity:.65;font-size:12px">📌 Fases</button>
+      <button class="client-tab" onclick="csSetTab('tarefas',this)" style="opacity:.65;font-size:12px">✅ Tarefas</button>
+      <button class="client-tab" onclick="csSetTab('rotina',this)" style="opacity:.65;font-size:12px">📆 Rotina</button>
     </div>
 
-    <div id="cs-tab-farol" class="cs-tab">${renderCsFarol(ativos,hoje)}</div>
+    <div id="cs-tab-visaogeral" class="cs-tab">${renderCsVisaoGeral(ativos,hoje)}</div>
+    <div id="cs-tab-farol" class="cs-tab" style="display:none">${renderCsFarol(ativos,hoje)}</div>
     <div id="cs-tab-carteira" class="cs-tab" style="display:none">${renderCsCarteira(ativos,hoje)}</div>
-    <div id="cs-tab-kanban" class="cs-tab" style="display:none">${renderCsKanban(ativos)}</div>
     <div id="cs-tab-renovacoes" class="cs-tab" style="display:none">${renderCsRenovacoes(ativos,hoje)}</div>
-    <div id="cs-tab-tarefas" class="cs-tab" style="display:none">${renderCsTarefas(ativos)}</div>
     <div id="cs-tab-oportunidades" class="cs-tab" style="display:none">${renderCsOportunidades(ativos)}</div>
     <div id="cs-tab-reunioes" class="cs-tab" style="display:none">${renderCsReunioes(ativos,hoje)}</div>
-    <div id="cs-tab-rotina" class="cs-tab" style="display:none">${renderCsRotina()}</div>
     <div id="cs-tab-alertas" class="cs-tab" style="display:none">${renderCsAlertas(ativos,hoje)}</div>
+    <div id="cs-tab-kanban" class="cs-tab" style="display:none">${renderCsKanban(ativos)}</div>
+    <div id="cs-tab-tarefas" class="cs-tab" style="display:none">${renderCsTarefas(ativos)}</div>
+    <div id="cs-tab-rotina" class="cs-tab" style="display:none">${renderCsRotina()}</div>
   `;
-  // Show first tab (farol)
-  document.getElementById('cs-tab-farol').style.display='block';
-  // Render KPIs after body HTML is set (needs the DOM element)
-  _renderCsKpis(ativos,hoje);
+  // Se há uma ficha aberta, restaura a visão da ficha
+  if(window._csFichaClienteId){
+    document.querySelectorAll('#cs-body .cs-tab').forEach(el=>el.style.display='none');
+    document.querySelector('#cs-body .client-tabs-bar').style.display='none';
+    document.getElementById('cs-kpis-wrap').style.display='none';
+    renderFichaCs(window._csFichaClienteId,'info');
+  } else {
+    // Show Visão Geral como tab inicial (KPIs antigos ficam ocultos aqui)
+    document.getElementById('cs-tab-visaogeral').style.display='block';
+    document.getElementById('cs-kpis-wrap').style.display='none';
+    // Render KPIs (ficam prontos para quando o usuário trocar para outra tab)
+    _renderCsKpis(ativos,hoje);
+  }
 }
 
 function _renderCsKpis(ativos,hoje){
@@ -8113,8 +8341,9 @@ function _renderCsKpis(ativos,hoje){
     return diff>=0&&diff<=40;
   });
   const renovacaoPendente=ativos.filter(c=>{
-    if(!c.cd_cs?.renovacao_etapa)return false;
-    return !['r4','r5'].includes(c.cd_cs.renovacao_etapa);
+    if(c.cs_fase!=='f9')return false;
+    const et=c.cd_cs?.renovacao_etapa_v2||'rv0';
+    return !['rv2','rv3'].includes(et); // Pendente = não resolvido ainda
   });
   // LTV médio
   const comLtv=ativos.filter(c=>Number(c.ticket_value||c.contract_value||0)>0&&Number(c.contract_months||0)>0);
@@ -8176,17 +8405,115 @@ function _renderCsKpis(ativos,hoje){
   </div>`;
 }
 
+// ══════════════════════════════════════════════════════
+// CICLOS AUTOMÁTICOS DE FEEDBACK SEMANAL E REUNIÃO MENSAL
+// ══════════════════════════════════════════════════════
+
+/**
+ * Retorna o status do feedback semanal de um cliente para a semana atual.
+ * Status: 'pendente' | 'aguardando' | 'concluido'
+ * A semana começa na segunda-feira.
+ */
+function _getFeedbackStatus(c, hoje){
+  const cs=c.cd_cs||{};
+  // Calcula a segunda-feira da semana atual
+  const seg=new Date(hoje);
+  const dow=seg.getDay(); // 0=dom, 1=seg...
+  seg.setDate(seg.getDate()-(dow===0?6:dow-1));
+  const segStr=seg.toISOString().slice(0,10);
+  // Verifica se existe registro de feedback desta semana
+  const registros=(cs.feedback_ciclos||[]);
+  const cicloAtual=registros.find(r=>r.semana===segStr);
+  if(!cicloAtual)return 'pendente';
+  return cicloAtual.status||'pendente';
+}
+
+/**
+ * Retorna o status da reunião mensal do cliente para o mês atual.
+ * Status: 'pendente' | 'aguardando' | 'concluido'
+ */
+function _getReuniaoStatus(c, hoje){
+  const cs=c.cd_cs||{};
+  const mesStr=hoje.toISOString().slice(0,7); // 'YYYY-MM'
+  const ciclos=(cs.reuniao_ciclos||[]);
+  const cicloAtual=ciclos.find(r=>r.mes===mesStr);
+  if(!cicloAtual)return 'pendente';
+  return cicloAtual.status||'pendente';
+}
+
+/**
+ * Avança o status do feedback semanal para o próximo estado.
+ * pendente → aguardando → concluido
+ */
+function csAvancarFeedback(clientId, novoStatus){
+  const c=clients.find(x=>x.id===clientId);if(!c)return;
+  if(!c.cd_cs)c.cd_cs={};
+  const cs=c.cd_cs;
+  if(!cs.feedback_ciclos)cs.feedback_ciclos=[];
+  const hoje=new Date();hoje.setHours(0,0,0,0);
+  const seg=new Date(hoje);
+  const dow=seg.getDay();
+  seg.setDate(seg.getDate()-(dow===0?6:dow-1));
+  const segStr=seg.toISOString().slice(0,10);
+  const idx=cs.feedback_ciclos.findIndex(r=>r.semana===segStr);
+  const hoje_str=new Date().toISOString().slice(0,10);
+  if(idx>=0){
+    cs.feedback_ciclos[idx].status=novoStatus;
+    if(novoStatus==='concluido'){
+      cs.feedback_ciclos[idx].data_conclusao=hoje_str;
+      cs.ultimo_feedback_semanal=hoje_str;
+    }
+  } else {
+    const reg={semana:segStr,status:novoStatus,criado_em:hoje_str};
+    if(novoStatus==='concluido'){reg.data_conclusao=hoje_str;cs.ultimo_feedback_semanal=hoje_str;}
+    cs.feedback_ciclos.unshift(reg);
+  }
+  saveAll();
+  showToast(novoStatus==='aguardando'?'Aguardando resposta do cliente':novoStatus==='concluido'?'Feedback concluído ✓':'Feedback pendente');
+  if(window._csFichaClienteId===clientId) renderFichaCs(clientId,'info');
+  else renderCs();
+}
+
+/**
+ * Avança o status da reunião mensal.
+ */
+function csAvancarReuniao(clientId, novoStatus){
+  const c=clients.find(x=>x.id===clientId);if(!c)return;
+  if(!c.cd_cs)c.cd_cs={};
+  const cs=c.cd_cs;
+  if(!cs.reuniao_ciclos)cs.reuniao_ciclos=[];
+  const hoje=new Date();hoje.setHours(0,0,0,0);
+  const mesStr=hoje.toISOString().slice(0,7);
+  const idx=cs.reuniao_ciclos.findIndex(r=>r.mes===mesStr);
+  const hoje_str=new Date().toISOString().slice(0,10);
+  if(idx>=0){
+    cs.reuniao_ciclos[idx].status=novoStatus;
+    if(novoStatus==='concluido'){cs.reuniao_ciclos[idx].data_conclusao=hoje_str;cs.ultima_reuniao_mensal=hoje_str;}
+  } else {
+    const reg={mes:mesStr,status:novoStatus,criado_em:hoje_str};
+    if(novoStatus==='concluido'){reg.data_conclusao=hoje_str;cs.ultima_reuniao_mensal=hoje_str;}
+    cs.reuniao_ciclos.unshift(reg);
+  }
+  saveAll();
+  showToast(novoStatus==='aguardando'?'Aguardando confirmação do cliente':novoStatus==='concluido'?'Reunião concluída ✓':'Reunião pendente');
+  if(window._csFichaClienteId===clientId) renderFichaCs(clientId,'info');
+  else renderCs();
+}
+
 function csSetTab(tab,el){
   document.querySelectorAll('.cs-tab').forEach(t=>t.style.display='none');
   document.getElementById('cs-tab-'+tab).style.display='block';
   document.querySelectorAll('#cs-body .client-tab').forEach(t=>t.classList.remove('active'));
-  el.classList.add('active');
+  if(el)el.classList.add('active');
+  // Esconde os KPIs antigos na Visão Geral (os dados já estão no painel)
+  const kw=document.getElementById('cs-kpis-wrap');
+  if(kw)kw.style.display=(tab==='visaogeral')?'none':'';
 }
 
 function csFilterBy(key){
   // Switch to carteira tab and apply filter
-  const tabBtn=document.querySelector('#cs-body .client-tab:nth-child(2)');
-  csSetTab('carteira',tabBtn||document.querySelector('#cs-body .client-tab'));
+  const tabBtn=Array.from(document.querySelectorAll('#cs-body .client-tab')).find(b=>b.textContent.includes('Carteira'))||document.querySelector('#cs-body .client-tab');
+  csSetTab('carteira',tabBtn);
   // Store active filter
   window._csActiveFilter=key;
   // Re-render carteira with filter (só clientes da carteira da CS logada)
@@ -8256,6 +8583,179 @@ function calcCsScore(c,hoje){
   return Math.min(100,Math.max(0,Math.round((score/pts)*100)));
 }
 
+// ══════════════════════════════════════════════════════
+// VISÃO GERAL CS — PAINEL ESTRATÉGICO
+// ══════════════════════════════════════════════════════
+function renderCsVisaoGeral(ativos, hoje){
+  const refMes=window._csVgMes!==undefined?window._csVgMes:hoje.getMonth();
+  const refAno=window._csVgAno!==undefined?window._csVgAno:hoje.getFullYear();
+  const refDate=new Date(refAno,refMes,1);
+  const refStr=refDate.toISOString().slice(0,7); // 'YYYY-MM'
+  const mesAnteriorDate=new Date(refAno,refMes-1,1);
+  const mesAntStr=mesAnteriorDate.toISOString().slice(0,7);
+
+  // ── 1. KPIs principais
+  const totalAtivos=ativos.length;
+  const canceladosMes=clients.filter(c=>{
+    if(c.status!=='inativo'||!c.updated_at)return false;
+    const d=new Date(c.updated_at);
+    return d.getMonth()===refMes&&d.getFullYear()===refAno;
+  }).length;
+
+  // NPS: score = promotores% - detratores% (escala -100 a +100)
+  // Coleta NPS do mês de referência (usa nps_historico se existir, ou nps_atual como fallback)
+  const npsDoMes=ativos.map(c=>{
+    const cs=c.cd_cs||{};
+    // Tenta achar registro NPS do mês de referência
+    const hist=(cs.nps_historico||[]).find(h=>h.mes===refStr);
+    if(hist)return hist.nota;
+    // Fallback: se o mês de ref é o atual, usa nps_atual
+    if(refStr===hoje.toISOString().slice(0,7))return cs.nps_atual!=null?Number(cs.nps_atual):null;
+    return null;
+  }).filter(n=>n!=null);
+  const promotores=npsDoMes.filter(n=>n>=9).length;
+  const detratores=npsDoMes.filter(n=>n<=6).length;
+  const npsScore=npsDoMes.length?Math.round((promotores-detratores)/npsDoMes.length*100):null;
+  const notaMedia=npsDoMes.length?Math.round(npsDoMes.reduce((s,n)=>s+n,0)/npsDoMes.length*10)/10:null;
+
+  // NPS mês anterior para comparativo
+  const npsMesAnt=ativos.map(c=>{
+    const cs=c.cd_cs||{};
+    const hist=(cs.nps_historico||[]).find(h=>h.mes===mesAntStr);
+    return hist?hist.nota:null;
+  }).filter(n=>n!=null);
+  const promAnt=npsMesAnt.filter(n=>n>=9).length;
+  const detAnt=npsMesAnt.filter(n=>n<=6).length;
+  const npsAnt=npsMesAnt.length?Math.round((promAnt-detAnt)/npsMesAnt.length*100):null;
+  const npsVariacao=npsScore!=null&&npsAnt!=null?npsScore-npsAnt:null;
+
+  // Taxa de retenção (clientes que não cancelaram neste mês / total início do mês)
+  const retencao=totalAtivos>0?Math.round(((totalAtivos)/(totalAtivos+canceladosMes))*100):100;
+  const retencaoAnt=null; // sem histórico suficiente para calcular mês anterior
+
+  // ── 2. Saúde da carteira
+  const saudaveis=ativos.filter(c=>c.churn_risk==='baixo').length;
+  const atencao=ativos.filter(c=>c.churn_risk==='medio').length;
+  const risco=ativos.filter(c=>c.churn_risk==='alto').length;
+  const semFarol=ativos.filter(c=>!c.churn_risk).length;
+
+  // Meses para o filtro
+  const mesesLabels=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const anoAtual=hoje.getFullYear();
+  const opcoesMes=[...Array(12)].map((_,i)=>`<option value="${i}" ${i===refMes&&refAno===anoAtual?'selected':''}>${mesesLabels[i]}</option>`).join('');
+
+  // Pendências calculadas para o painel
+  const contratosVenc30=ativos.filter(c=>{
+    if(!c.start_date||!c.contract_months)return false;
+    const exp=new Date(c.start_date+'T00:00:00');exp.setMonth(exp.getMonth()+Number(c.contract_months));
+    const diff=Math.round((exp-hoje)/(864e5));
+    return diff>=0&&diff<=30;
+  });
+  const feedPend2=ativos.filter(c=>_getFeedbackStatus(c,hoje)!=='concluido');
+  const reunPend2=ativos.filter(c=>_getReuniaoStatus(c,hoje)!=='concluido');
+  const semOnb=ativos.filter(c=>!c.cd_cs?.onboarding_feito);
+  const semBrief=ativos.filter(c=>!c.cd_cs?.briefing_feito);
+  const npsPend=ativos.filter(c=>(c.cd_cs?.nps_atual==null));
+
+  return`
+  <!-- Cabeçalho + filtro -->
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:22px;flex-wrap:wrap;gap:8px">
+    <div>
+      <div style="font-size:20px;font-weight:800;color:var(--text)">Visão Geral</div>
+      <div style="font-size:13px;color:var(--text-3)">${mesesLabels[refMes]} ${refAno}</div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <select class="inp" style="font-size:12px;padding:6px 10px" onchange="window._csVgMes=Number(this.value);document.getElementById('cs-tab-visaogeral').innerHTML=renderCsVisaoGeral(clients.filter(c=>c.status==='ativo'&&(currentSystemUser?.level==='cs'?c.cs_id===currentSystemUser.id:true)),((h=new Date())=>{h.setHours(0,0,0,0);return h;})())">${opcoesMes}</select>
+      <select class="inp" style="font-size:12px;padding:6px 10px" onchange="window._csVgAno=Number(this.value);document.getElementById('cs-tab-visaogeral').innerHTML=renderCsVisaoGeral(clients.filter(c=>c.status==='ativo'&&(currentSystemUser?.level==='cs'?c.cs_id===currentSystemUser.id:true)),((h=new Date())=>{h.setHours(0,0,0,0);return h;})())">
+        ${[anoAtual-1,anoAtual,anoAtual+1].map(a=>`<option value="${a}" ${a===refAno?'selected':''}>${a}</option>`).join('')}
+      </select>
+    </div>
+  </div>
+
+  <!-- FAIXA 1: Carteira -->
+  <div style="margin-bottom:10px;font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em">Carteira</div>
+  <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:22px">
+    <div style="background:var(--surface);border:1.5px solid var(--border);border-radius:12px;padding:16px 14px;text-align:center">
+      <div style="font-size:30px;font-weight:800;color:var(--text)">${totalAtivos}</div>
+      <div style="font-size:11px;color:var(--text-3);margin-top:4px">Clientes ativos</div>
+    </div>
+    <div style="background:rgba(22,163,74,.07);border:1.5px solid rgba(22,163,74,.35);border-radius:12px;padding:16px 14px;text-align:center;cursor:pointer" onclick="csSetTab('farol',document.querySelector('[onclick*=\\'farol\\']'))">
+      <div style="font-size:30px;font-weight:800;color:#16a34a">${saudaveis}</div>
+      <div style="font-size:11px;color:#16a34a;margin-top:4px">🟢 Saudáveis</div>
+    </div>
+    <div style="background:rgba(217,119,6,.07);border:1.5px solid rgba(217,119,6,.35);border-radius:12px;padding:16px 14px;text-align:center;cursor:pointer" onclick="csSetTab('farol',document.querySelector('[onclick*=\\'farol\\']'))">
+      <div style="font-size:30px;font-weight:800;color:#d97706">${atencao}</div>
+      <div style="font-size:11px;color:#d97706;margin-top:4px">🟡 Em Atenção</div>
+    </div>
+    <div style="background:rgba(220,38,38,.07);border:1.5px solid rgba(220,38,38,.35);border-radius:12px;padding:16px 14px;text-align:center;cursor:pointer" onclick="csSetTab('farol',document.querySelector('[onclick*=\\'farol\\']'))">
+      <div style="font-size:30px;font-weight:800;color:#dc2626">${risco}</div>
+      <div style="font-size:11px;color:#dc2626;margin-top:4px">🔴 Em Risco</div>
+    </div>
+    <div style="background:rgba(220,38,38,.05);border:1.5px solid rgba(220,38,38,.2);border-radius:12px;padding:16px 14px;text-align:center">
+      <div style="font-size:30px;font-weight:800;color:${canceladosMes>0?'#dc2626':'#16a34a'}">${canceladosMes}</div>
+      <div style="font-size:11px;color:var(--text-3);margin-top:4px">Cancelamentos</div>
+    </div>
+  </div>
+
+  <!-- FAIXA 2: Satisfação -->
+  <div style="margin-bottom:10px;font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em">Satisfação</div>
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:22px">
+    <div style="background:var(--surface);border:1.5px solid var(--border);border-radius:12px;padding:16px 18px">
+      <div style="font-size:11px;color:var(--text-3);margin-bottom:6px">NPS Médio</div>
+      <div style="font-size:30px;font-weight:800;color:${npsScore!=null?(npsScore>=50?'#16a34a':npsScore>=0?'#d97706':'#dc2626'):'var(--text-3)'}">
+        ${npsScore!=null?(npsScore>0?'+':'')+npsScore:'—'}
+      </div>
+      ${npsVariacao!=null?`<div style="font-size:11px;margin-top:4px;color:${npsVariacao>=0?'#16a34a':'#dc2626'}">${npsVariacao>=0?'▲':'▼'} ${Math.abs(npsVariacao)} vs mês ant.</div>`:''}
+      <div style="font-size:10px;color:var(--text-3);margin-top:4px">${npsDoMes.length} avaliações</div>
+    </div>
+    <div style="background:var(--surface);border:1.5px solid var(--border);border-radius:12px;padding:16px 18px">
+      <div style="font-size:11px;color:var(--text-3);margin-bottom:6px">Nota Média</div>
+      <div style="font-size:30px;font-weight:800;color:${notaMedia!=null?(notaMedia>=8?'#16a34a':notaMedia>=6?'#d97706':'#dc2626'):'var(--text-3)'}">
+        ${notaMedia!=null?notaMedia:'—'}
+      </div>
+      <div style="font-size:10px;color:var(--text-3);margin-top:4px">/ 10</div>
+    </div>
+    <div style="background:var(--surface);border:1.5px solid var(--border);border-radius:12px;padding:16px 18px">
+      <div style="font-size:11px;color:var(--text-3);margin-bottom:6px">Retenção Mensal</div>
+      <div style="font-size:30px;font-weight:800;color:${retencao>=90?'#16a34a':retencao>=75?'#d97706':'#dc2626'}">${retencao}%</div>
+      <div style="font-size:10px;color:var(--text-3);margin-top:4px">${canceladosMes} cancelamento${canceladosMes!==1?'s':''} no mês</div>
+    </div>
+  </div>
+
+  <!-- FAIXA 3: Pendências -->
+  <div style="margin-bottom:10px;font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em">Pendências</div>
+  <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:22px">
+    ${[
+      {n:feedPend2.length,label:'Feedbacks pendentes',cor:'#d97706',bg:'rgba(217,119,6,.07)',border:'rgba(217,119,6,.3)'},
+      {n:reunPend2.length,label:'Reuniões pendentes',cor:'#d97706',bg:'rgba(217,119,6,.07)',border:'rgba(217,119,6,.3)'},
+      {n:contratosVenc30.length,label:'Contratos venc. em 30d',cor:'#dc2626',bg:'rgba(220,38,38,.07)',border:'rgba(220,38,38,.3)'},
+      {n:npsPend.length,label:'Sem NPS registrado',cor:'#6b7280',bg:'var(--surface)',border:'var(--border)'}
+    ].map(({n,label,cor,bg,border})=>`
+      <div style="background:${bg};border:1.5px solid ${border};border-radius:12px;padding:14px 14px;text-align:center">
+        <div style="font-size:26px;font-weight:800;color:${n>0?cor:'#16a34a'}">${n}</div>
+        <div style="font-size:11px;color:var(--text-3);margin-top:4px">${label}</div>
+      </div>`).join('')}
+  </div>
+
+  <!-- FAIXA 4: Operacional -->
+  ${(semOnb.length||semBrief.length)?`
+  <div style="margin-bottom:10px;font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em">Operacional</div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap">
+    ${semOnb.length?`<div style="display:flex;align-items:center;gap:10px;padding:12px 16px;background:rgba(220,38,38,.06);border:1px solid rgba(220,38,38,.2);border-radius:10px;cursor:pointer" onclick="csSetTab('carteira',document.querySelector('[onclick*=\\'carteira\\']'));csFilterBy('semOnboarding')">
+      <span style="font-size:20px;font-weight:800;color:#dc2626">${semOnb.length}</span>
+      <span style="font-size:12px;color:var(--text-2)">Sem onboarding</span>
+    </div>`:''}
+    ${semBrief.length?`<div style="display:flex;align-items:center;gap:10px;padding:12px 16px;background:rgba(217,119,6,.06);border:1px solid rgba(217,119,6,.2);border-radius:10px;cursor:pointer" onclick="csSetTab('carteira',document.querySelector('[onclick*=\\'carteira\\']'));csFilterBy('semBriefing')">
+      <span style="font-size:20px;font-weight:800;color:#d97706">${semBrief.length}</span>
+      <span style="font-size:12px;color:var(--text-2)">Sem briefing</span>
+    </div>`:''}
+  </div>`:`<div style="display:flex;align-items:center;gap:10px;padding:12px 16px;background:rgba(22,163,74,.07);border:1px solid rgba(22,163,74,.25);border-radius:10px">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+    <span style="font-size:13px;font-weight:600;color:#16a34a">Onboarding e briefing em dia — todos os clientes com etapas iniciais concluídas</span>
+  </div>`}
+  `;
+}
+
 function renderCsFarol(ativos,hoje){
   // IMPORTANTE: ordena por company_name (ordem fixa) para evitar bug de reordenação ao mudar status
   const lista=[...ativos].sort((a,b)=>a.company_name.localeCompare(b.company_name,'pt-BR')).map(c=>{
@@ -8316,14 +8816,71 @@ function renderCsFarol(ativos,hoje){
       </div>`:''}
     </div>
 
+    <!-- Guia de classificação (accordion) -->
+    <details style="margin-bottom:16px;background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden">
+      <summary style="padding:12px 16px;cursor:pointer;font-size:12px;font-weight:700;color:var(--text-3);list-style:none;display:flex;align-items:center;gap:8px;user-select:none">
+        <span>📋</span> <span>Como classificar o farol?</span>
+        <span style="margin-left:auto;font-size:10px;opacity:.6">clique para ver</span>
+      </summary>
+      <div style="padding:0 16px 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px">
+        <!-- Saudável -->
+        <div style="background:rgba(22,163,74,.06);border:1.5px solid rgba(22,163,74,.25);border-radius:10px;padding:14px">
+          <div style="font-size:13px;font-weight:800;color:#16a34a;margin-bottom:8px">🟢 Saudável</div>
+          <div style="font-size:11px;color:#166534;font-style:italic;margin-bottom:8px">Cliente engajado e satisfeito</div>
+          <ul style="margin:0;padding-left:14px;display:flex;flex-direction:column;gap:4px">
+            <li style="font-size:11px;color:var(--text-2)">Responde normalmente às mensagens da CS</li>
+            <li style="font-size:11px;color:var(--text-2)">Participa das reuniões e demonstra interesse</li>
+            <li style="font-size:11px;color:var(--text-2)">Comunicação cordial e colaborativa</li>
+            <li style="font-size:11px;color:var(--text-2)">Demonstra confiança na agência</li>
+            <li style="font-size:11px;color:var(--text-2)">Compartilha feedbacks espontaneamente</li>
+            <li style="font-size:11px;color:var(--text-2)">Sem sinais relevantes de insatisfação</li>
+          </ul>
+        </div>
+        <!-- Atenção -->
+        <div style="background:rgba(217,119,6,.06);border:1.5px solid rgba(217,119,6,.25);border-radius:10px;padding:14px">
+          <div style="font-size:13px;font-weight:800;color:#d97706;margin-bottom:8px">🟡 Atenção</div>
+          <div style="font-size:11px;color:#92400e;font-style:italic;margin-bottom:8px">Mudança no comportamento</div>
+          <ul style="margin:0;padding-left:14px;display:flex;flex-direction:column;gap:4px">
+            <li style="font-size:11px;color:var(--text-2)">Começou a ficar distante ou demorar para responder</li>
+            <li style="font-size:11px;color:var(--text-2)">Deixa de interagir com feedbacks semanais repetidamente</li>
+            <li style="font-size:11px;color:var(--text-2)">Demonstra desânimo ou insatisfação pontual</li>
+            <li style="font-size:11px;color:var(--text-2)">Questiona frequentemente se vale a pena continuar</li>
+            <li style="font-size:11px;color:var(--text-2)">Cancela reuniões sem reagendar</li>
+            <li style="font-size:11px;color:var(--text-2)">Tom nas conversas mudou visivelmente</li>
+          </ul>
+        </div>
+        <!-- Em risco -->
+        <div style="background:rgba(220,38,38,.06);border:1.5px solid rgba(220,38,38,.25);border-radius:10px;padding:14px">
+          <div style="font-size:13px;font-weight:800;color:#dc2626;margin-bottom:8px">🔴 Em risco</div>
+          <div style="font-size:11px;color:#991b1b;font-style:italic;margin-bottom:8px">Sinais de possível cancelamento</div>
+          <ul style="margin:0;padding-left:14px;display:flex;flex-direction:column;gap:4px">
+            <li style="font-size:11px;color:var(--text-2)">Mencionou cancelar ou não renovar o contrato</li>
+            <li style="font-size:11px;color:var(--text-2)">Perda clara de confiança na agência</li>
+            <li style="font-size:11px;color:var(--text-2)">Afirmou estar procurando outra agência</li>
+            <li style="font-size:11px;color:var(--text-2)">Insatisfação recorrente e intensa</li>
+            <li style="font-size:11px;color:var(--text-2)">Evita contato após várias tentativas + outros sinais negativos</li>
+            <li style="font-size:11px;color:var(--text-2)">Disse que não pretende continuar a parceria</li>
+          </ul>
+        </div>
+      </div>
+    </details>
+
     <!-- Cards individuais -->
     <div style="display:flex;flex-direction:column;gap:8px">
-    ${lista.map(({c,cs,pct,cor,emoji,status,nps,diasFeed,diasReu,ltv,ticket})=>`
+    ${lista.map(({c,cs,pct,cor,emoji,status,nps,diasFeed,diasReu,ltv,ticket})=>{
+      const TIERS=[{id:'bronze',emoji:'🥉',label:'Bronze',cor:'#b45309'},{id:'prata',emoji:'🥈',label:'Prata',cor:'#6b7280'},{id:'ouro',emoji:'🥇',label:'Ouro',cor:'#d97706'}];
+      const tierBtns=TIERS.map(t=>{
+        const ativa=c.tier===t.id;
+        return`<button type="button" title="${t.label}" onclick="csSetTier('${c.id}','${t.id}')" style="height:26px;padding:0 7px;border-radius:6px;border:1.5px solid ${ativa?t.cor:'var(--border)'};background:${ativa?t.cor+'22':'transparent'};cursor:pointer;font-size:12px;font-weight:${ativa?700:400};color:${ativa?t.cor:'var(--text-3)'}">${t.emoji}</button>`;
+      }).join('');
+      return`
       <div style="background:var(--surface);border:1.5px solid ${cor}25;border-left:4px solid ${cor};border-radius:10px;padding:12px 16px">
         <!-- Linha 1: nome + score + ações -->
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
           <div style="flex:1;min-width:150px">
-            <div style="font-size:13px;font-weight:700;color:var(--text)">${emoji} ${c.company_name}</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text);display:flex;align-items:center;gap:6px">
+              <span style="font-size:9px;color:${cor}" title="${status}">●</span>${c.company_name}
+            </div>
             <div style="font-size:11px;color:var(--text-3);margin-top:1px">${c.niche||'—'} · ${c.manager||'—'}</div>
           </div>
           <!-- Score mini -->
@@ -8341,12 +8898,8 @@ function renderCsFarol(ativos,hoje){
             <div style="font-size:12px;font-weight:700;color:var(--text)">${fmtR(ltv)}</div>
             <div style="font-size:10px;color:var(--text-3)">LTV contrato</div>
           </div>`:''}
-          <!-- Farol manual -->
-          <div style="display:flex;gap:4px;flex-shrink:0">
-            <button type="button" style="width:26px;height:26px;border-radius:6px;border:1.5px solid ${c.churn_risk==='baixo'?'#16a34a':'var(--border)'};background:${c.churn_risk==='baixo'?'rgba(22,163,74,.15)':'transparent'};cursor:pointer;font-size:13px" onclick="csSetFarolStatus('${c.id}','baixo')" title="Saudável">🟢</button>
-            <button type="button" style="width:26px;height:26px;border-radius:6px;border:1.5px solid ${c.churn_risk==='medio'?'#d97706':'var(--border)'};background:${c.churn_risk==='medio'?'rgba(217,119,6,.15)':'transparent'};cursor:pointer;font-size:13px" onclick="csSetFarolStatus('${c.id}','medio')" title="Atenção">🟡</button>
-            <button type="button" style="width:26px;height:26px;border-radius:6px;border:1.5px solid ${c.churn_risk==='alto'?'#dc2626':'var(--border)'};background:${c.churn_risk==='alto'?'rgba(220,38,38,.15)':'transparent'};cursor:pointer;font-size:13px" onclick="csSetFarolStatus('${c.id}','alto')" title="Em risco">🔴</button>
-          </div>
+          <!-- Tier badge discreto -->
+          ${c.tier?`<span style="font-size:11px;font-weight:700;padding:3px 9px;border-radius:6px;background:${c.tier==='ouro'?'rgba(217,119,6,.1)':c.tier==='prata'?'rgba(107,114,128,.1)':'rgba(180,83,9,.1)'};color:${c.tier==='ouro'?'#d97706':c.tier==='prata'?'#6b7280':'#b45309'}">${c.tier==='ouro'?'🥇 Ouro':c.tier==='prata'?'🥈 Prata':'🥉 Bronze'}</span>`:''}
           <button type="button" class="btn btn-primary btn-sm" onclick="openCsClientModal('${c.id}')">Registrar</button>
         </div>
         <!-- Linha 2: indicadores -->
@@ -8371,7 +8924,7 @@ function renderCsFarol(ativos,hoje){
           <input class="inp" value="${(cs.plano_acao||'').replace(/"/g,'&quot;')}" placeholder="⚠️ Plano de ação para este cliente..."
             style="font-size:12px;width:100%;box-sizing:border-box" onblur="saveCsFarolObs('${c.id}',this.value)" onkeydown="if(event.key==='Enter')this.blur()"/>
         </div>`:''}
-      </div>`).join('')}
+      </div>`;}).join('')}
     </div>
   </div>`;
 }
@@ -8394,6 +8947,38 @@ function csSetFarolStatus(clientId,nivel){
 function saveCsFarolObs(clientId,val){
   const c=clients.find(x=>x.id===clientId);if(!c)return;
   if(!c.cd_cs)c.cd_cs={};c.cd_cs.plano_acao=val;saveAll();
+}
+function csSetTier(clientId,tierId){
+  const c=clients.find(x=>x.id===clientId);if(!c)return;
+  // Toggle: clicar no mesmo remove
+  c.tier=(c.tier===tierId?null:tierId);
+  saveAll();
+  const labels={bronze:'🥉 Bronze',prata:'🥈 Prata',ouro:'🥇 Ouro'};
+  showToast(c.tier?`${labels[c.tier]} definido`:'Classificação removida');
+  const isCs=currentSystemUser&&currentSystemUser.level==='cs';
+  const ativos=clients.filter(cl=>cl.status==='ativo'&&(isCs?cl.cs_id===currentSystemUser.id:true));
+  const hoje=new Date();hoje.setHours(0,0,0,0);
+  const tabFarol=document.getElementById('cs-tab-farol');
+  if(tabFarol)tabFarol.innerHTML=renderCsFarol(ativos,hoje);
+}
+function csSetTierModal(clientId,tierId,btn){
+  const c=clients.find(x=>x.id===clientId);if(!c)return;
+  c.tier=(c.tier===tierId?null:tierId);
+  saveAll();
+  const labels={bronze:'🥉 Bronze',prata:'🥈 Prata',ouro:'🥇 Ouro'};
+  showToast(c.tier?`${labels[c.tier]} definido`:'Classificação removida');
+  // Atualiza visual dos botões no modal sem fechar
+  const tiers=[{id:'bronze',cor:'#b45309',bg:'rgba(180,83,9,.08)'},{id:'prata',cor:'#6b7280',bg:'rgba(107,114,128,.08)'},{id:'ouro',cor:'#d97706',bg:'rgba(217,119,6,.08)'}];
+  if(btn&&btn.parentNode){
+    btn.parentNode.querySelectorAll('button').forEach((b,i)=>{
+      const t=tiers[i];if(!t)return;
+      const ativa=c.tier===t.id;
+      b.style.border=`2px solid ${ativa?t.cor:t.cor+'40'}`;
+      b.style.background=ativa?t.bg:'transparent';
+      b.querySelector('div:nth-child(2)').style.color=ativa?t.cor:'var(--text-2)';
+      b.querySelector('div:nth-child(2)').style.fontWeight=ativa?'800':'600';
+    });
+  }
 }
 function saveCsRenovadoStatus(clientId,val){
   const c=clients.find(x=>x.id===clientId);if(!c)return;
@@ -8432,60 +9017,445 @@ function renderCsCarteira(ativos,hoje,filterKey){
     <button onclick="csFilterBy(null);renderCs();" style="font-size:11px;color:var(--text-3);background:none;border:1px solid var(--border);border-radius:6px;padding:2px 8px;cursor:pointer">✕ Limpar</button>
   </div>`:'';
   if(!ativos.length)return filterBadge+'<div style="text-align:center;padding:40px;color:var(--text-3)">Nenhum cliente encontrado para este filtro</div>';
-  const html=`<div style="display:flex;flex-direction:column;gap:8px">
-    ${ativos.map(c=>{
-      const cs=c.cd_cs||{};
-      const diasFeed=cs.ultimo_feedback_semanal?Math.round((hoje-new Date(cs.ultimo_feedback_semanal+'T00:00:00'))/(1000*60*60*24)):null;
-      const diasReu=cs.ultima_reuniao_mensal?Math.round((hoje-new Date(cs.ultima_reuniao_mensal+'T00:00:00'))/(1000*60*60*24)):null;
-      const feedOk=diasFeed!==null&&diasFeed<=9;
-      const reunOk=diasReu!==null&&diasReu<=35;
-      const nps=cs.nps_atual;
-      const npsColor=nps>=9?'#16a34a':nps>=7?'#d97706':'#dc2626';
-      const gestor=c.manager||c.manager_name||'—';
-      const ctrato=_csContratoInfo(c,hoje);
-      return`<div style="background:var(--surface);border:1px solid ${ctrato&&ctrato.restantes<=30?ctrato.cor+'40':'var(--border)'};border-radius:10px;padding:14px 18px">
-        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-          <div style="flex:1;min-width:180px">
-            <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:2px">${c.company_name}</div>
-            <div style="font-size:11px;color:var(--text-3)">${c.niche||'—'} · ${gestor}</div>
+
+  // Campo de busca
+  const buscaBar=`<div style="display:flex;gap:10px;margin-bottom:16px;align-items:center">
+    <div style="flex:1;position:relative">
+      <svg style="position:absolute;left:12px;top:50%;transform:translateY(-50%);opacity:.4" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input class="inp" id="cs-carteira-busca" placeholder="Buscar cliente..." style="padding-left:36px" oninput="csCarteiraBuscar(this.value)"/>
+    </div>
+  </div>`;
+
+  const cards=ativos.map(c=>{
+    const cs=c.cd_cs||{};
+    const feedStatus=_getFeedbackStatus(c,hoje);
+    const reuStatus=_getReuniaoStatus(c,hoje);
+    const nps=cs.nps_atual;
+    const npsColor=nps!=null?(nps>=9?'#16a34a':nps>=7?'#d97706':'#dc2626'):'#6b7280';
+    const gestor=c.manager||c.manager_name||'—';
+    const ctrato=_csContratoInfo(c,hoje);
+    const bordaCor=ctrato&&ctrato.restantes<=30?ctrato.cor:c.churn_risk==='alto'?'#dc2626':c.churn_risk==='medio'?'#d97706':'var(--border)';
+
+    // badges onb/brief com cor, feed/reu com novo status
+    const badge=(icon,label,ok,na)=>`<span style="font-size:11px;padding:3px 9px;border-radius:6px;font-weight:600;background:${na?'rgba(107,114,128,.1)':ok?'rgba(22,163,74,.1)':'rgba(220,38,38,.1)'};color:${na?'#6b7280':ok?'#16a34a':'#dc2626'}">${icon} ${label} ${na?'—':ok?'✓':'—'}</span>`;
+    const badgeStatus=(icon,label,status)=>{
+      const cor=status==='concluido'?'#16a34a':status==='aguardando'?'#d97706':'#6b7280';
+      const lbl=status==='concluido'?'✓':status==='aguardando'?'…':'—';
+      return`<span style="font-size:11px;padding:3px 9px;border-radius:6px;font-weight:600;background:${cor}18;color:${cor}">${icon} ${label} ${lbl}</span>`;
+    };
+
+    return`<div class="cs-carteira-card" data-nome="${c.company_name.toLowerCase()}" onclick="abrirFichaCs('${c.id}')"
+      style="background:var(--surface);border:1.5px solid ${bordaCor};border-radius:12px;padding:16px 20px;cursor:pointer;transition:box-shadow .15s,border-color .15s"
+      onmouseover="this.style.boxShadow='0 4px 16px rgba(0,0,0,.08)';this.style.borderColor='${bordaCor==='var(--border)'?'#e11d48':bordaCor}'"
+      onmouseout="this.style.boxShadow='';this.style.borderColor='${bordaCor}'">
+      <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+        <!-- Nome + segmento -->
+        <div style="flex:1;min-width:160px">
+          <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:3px">
+            ${c.tier==='ouro'?'🥇':c.tier==='prata'?'🥈':c.tier==='bronze'?'🥉':''} ${c.company_name}
           </div>
-          <!-- Contrato -->
-          ${ctrato?`<div style="flex:0 0 180px">
-            <div style="display:flex;justify-content:space-between;margin-bottom:3px">
-              <span style="font-size:10px;color:var(--text-3)">Contrato · ${ctrato.meses}m</span>
-              <span style="font-size:11px;font-weight:700;color:${ctrato.cor}">${ctrato.label}</span>
-            </div>
-            <div style="height:6px;background:var(--surface-2);border-radius:3px;overflow:hidden">
-              <div style="height:100%;width:${ctrato.pct}%;background:${ctrato.cor};border-radius:3px;transition:.4s"></div>
-            </div>
-            <div style="display:flex;justify-content:space-between;margin-top:2px">
-              <span style="font-size:9px;color:var(--text-3)">${ctrato.ini}</span>
-              <span style="font-size:9px;color:var(--text-3)">${ctrato.fim}</span>
-            </div>
-          </div>`:`<div style="flex:0 0 140px;text-align:center"><span style="font-size:10px;color:var(--text-3)">Sem contrato definido</span></div>`}
-          <!-- Status checks -->
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-            <span title="Onboarding" style="font-size:11px;padding:3px 9px;border-radius:6px;font-weight:600;background:${cs.onboarding_feito?'rgba(22,163,74,.1)':'rgba(220,38,38,.1)'};color:${cs.onboarding_feito?'#16a34a':'#dc2626'}">
-              🚀 Onb ${cs.onboarding_feito?'✓':'—'}
-            </span>
-            <span title="Briefing" style="font-size:11px;padding:3px 9px;border-radius:6px;font-weight:600;background:${cs.briefing_feito?'rgba(22,163,74,.1)':'rgba(220,38,38,.1)'};color:${cs.briefing_feito?'#16a34a':'#dc2626'}">
-              📋 Brief ${cs.briefing_feito?'✓':'—'}
-            </span>
-            <span title="Feedback semanal" style="font-size:11px;padding:3px 9px;border-radius:6px;font-weight:600;background:${feedOk?'rgba(22,163,74,.1)':diasFeed===null?'rgba(107,114,128,.1)':'rgba(220,38,38,.1)'};color:${feedOk?'#16a34a':diasFeed===null?'#6b7280':'#dc2626'}">
-              💬 Feed ${diasFeed===null?'—':diasFeed+'d atrás'}
-            </span>
-            <span title="Reunião mensal" style="font-size:11px;padding:3px 9px;border-radius:6px;font-weight:600;background:${reunOk?'rgba(22,163,74,.1)':diasReu===null?'rgba(107,114,128,.1)':'rgba(217,119,6,.1)'};color:${reunOk?'#16a34a':diasReu===null?'#6b7280':'#d97706'}">
-              📅 Reu ${diasReu===null?'—':diasReu+'d atrás'}
-            </span>
-            ${nps!==undefined&&nps!==null?`<span style="font-size:12px;font-weight:800;color:${npsColor};background:${npsColor}15;padding:3px 9px;border-radius:6px">NPS ${nps}</span>`:''}
-            ${c.churn_risk==='alto'?`<span style="font-size:11px;font-weight:700;color:#dc2626;background:rgba(220,38,38,.1);padding:3px 9px;border-radius:6px">⚠️ Risco</span>`:''}
+          <div style="font-size:12px;color:var(--text-3)">${c.niche||'—'} · ${gestor}</div>
+        </div>
+        <!-- Contrato + barra -->
+        ${ctrato?`<div style="flex:0 0 200px">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px">
+            <span style="font-size:10px;color:var(--text-3)">Contrato · ${ctrato.meses}m</span>
+            <span style="font-size:12px;font-weight:800;color:${ctrato.cor}">${ctrato.label}</span>
           </div>
-          <button class="btn btn-primary btn-sm" onclick="openCsClientModal('${c.id}')">Registrar</button>
+          <div style="height:7px;background:var(--surface-2);border-radius:4px;overflow:hidden;margin-bottom:4px">
+            <div style="height:100%;width:${ctrato.pct}%;background:${ctrato.cor};border-radius:4px"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between">
+            <span style="font-size:10px;color:var(--text-3)">${ctrato.ini}</span>
+            <span style="font-size:10px;color:var(--text-3)">${ctrato.fim}</span>
+          </div>
+        </div>`:`<div style="flex:0 0 140px;text-align:center;font-size:11px;color:var(--text-3)">Sem contrato</div>`}
+        <!-- Badges -->
+        <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+          ${badge('🚀','Onb',cs.onboarding_feito,false)}
+          ${badge('📋','Brief',cs.briefing_feito,false)}
+          ${badgeStatus('💬','Feed',feedStatus)}
+          ${badgeStatus('📅','Reu',reuStatus)}
+        </div>
+        <!-- NPS -->
+        <div style="flex:0 0 60px;text-align:center">
+          ${nps!=null?`<span style="font-size:14px;font-weight:800;color:${npsColor}">NPS ${nps}</span>`:
+          `<span style="font-size:12px;color:var(--text-3)">NPS —</span>`}
+        </div>
+        <!-- Botão -->
+        <button class="btn btn-primary btn-sm" onclick="event.stopPropagation();abrirFichaCs('${c.id}')"
+          style="flex-shrink:0;background:#1d4ed8;border-color:#1d4ed8;border-radius:8px;padding:7px 16px;font-weight:600">
+          Ver cliente →
+        </button>
+      </div>
+    </div>`;
+  }).join('');
+
+  return filterBadge+buscaBar+`<div id="cs-carteira-lista" style="display:flex;flex-direction:column;gap:8px">${cards}</div>`;
+}
+
+function csCarteiraBuscar(termo){
+  const t=termo.toLowerCase().trim();
+  document.querySelectorAll('.cs-carteira-card').forEach(el=>{
+    const nome=el.dataset.nome||'';
+    el.style.display=(!t||nome.includes(t))?'':'none';
+  });
+}
+
+// ══════════════════════════════════════════════════════
+// FICHA INDIVIDUAL DO CLIENTE (CS)
+// ══════════════════════════════════════════════════════
+function abrirFichaCs(clientId){
+  window._csFichaClienteId=clientId;
+  // Esconde as tabs normais e mostra a ficha
+  const tabsBar=document.querySelector('#cs-body .client-tabs-bar');
+  const kpisWrap=document.getElementById('cs-kpis-wrap');
+  document.querySelectorAll('#cs-body .cs-tab').forEach(el=>el.style.display='none');
+  if(tabsBar)tabsBar.style.display='none';
+  if(kpisWrap)kpisWrap.style.display='none';
+  const fichaEl=document.getElementById('cs-ficha-cliente');
+  if(fichaEl)fichaEl.style.display='block';
+  renderFichaCs(clientId,'info');
+}
+
+function voltarParaCarteira(){
+  window._csFichaClienteId=null;
+  const fichaEl=document.getElementById('cs-ficha-cliente');
+  if(fichaEl)fichaEl.style.display='none';
+  const tabsBar=document.querySelector('#cs-body .client-tabs-bar');
+  const kpisWrap=document.getElementById('cs-kpis-wrap');
+  if(tabsBar)tabsBar.style.display='';
+  if(kpisWrap)kpisWrap.style.display='';
+  // Esconde todas as tabs e mostra só a Carteira
+  document.querySelectorAll('#cs-body .cs-tab').forEach(el=>el.style.display='none');
+  const tabCarteira=document.getElementById('cs-tab-carteira');
+  if(tabCarteira)tabCarteira.style.display='block';
+  // Atualiza active no botão de tab
+  document.querySelectorAll('#cs-body .client-tabs-bar .client-tab').forEach(b=>{
+    b.classList.toggle('active',b.textContent.includes('Carteira'));
+  });
+  // Restaura KPIs
+  _renderCsKpis&&_renderCsKpis(
+    clients.filter(c=>c.status==='ativo'&&(currentSystemUser?.level==='cs'?c.cs_id===currentSystemUser.id:true)),
+    (()=>{const h=new Date();h.setHours(0,0,0,0);return h;})()
+  );
+}
+
+function renderFichaCs(clientId,abaAtiva){
+  const c=clients.find(x=>x.id===clientId);
+  if(!c){voltarParaCarteira();return;}
+  const cs=c.cd_cs||{};
+  const hoje=new Date();hoje.setHours(0,0,0,0);
+  const ctrato=_csContratoInfo(c,hoje);
+  const isCs=currentSystemUser&&currentSystemUser.level==='cs';
+
+  // Dados de contrato formatados
+  const startFmt=c.start_date?new Date(c.start_date+'T00:00:00').toLocaleDateString('pt-BR'):'—';
+  const endFmt=(c.start_date&&c.contract_months)?(()=>{const d=new Date(c.start_date+'T00:00:00');d.setMonth(d.getMonth()+Number(c.contract_months));return d.toLocaleDateString('pt-BR');})():'—';
+
+  // Farol
+  const farolMap={baixo:{emoji:'🟢',label:'Saudável',sub:'Bom engajamento e satisfação',cor:'#16a34a',bg:'rgba(22,163,74,.08)',brd:'rgba(22,163,74,.3)'},medio:{emoji:'🟡',label:'Atenção',sub:'Mudança no comportamento',cor:'#d97706',bg:'rgba(217,119,6,.08)',brd:'rgba(217,119,6,.3)'},alto:{emoji:'🔴',label:'Em risco',sub:'Sinais de possível cancelamento',cor:'#dc2626',bg:'rgba(220,38,38,.08)',brd:'rgba(220,38,38,.3)'}};
+  const farolAtual=farolMap[c.churn_risk]||null;
+
+  // Tier
+  const tierMap={bronze:{emoji:'🥉',label:'Bronze',sub:'Cliente em desenvolvimento',cor:'#b45309',bg:'rgba(180,83,9,.08)',brd:'rgba(180,83,9,.3)'},prata:{emoji:'🥈',label:'Prata',sub:'Cliente consolidado',cor:'#6b7280',bg:'rgba(107,114,128,.08)',brd:'rgba(107,114,128,.3)'},ouro:{emoji:'🥇',label:'Ouro',sub:'Cliente estratégico',cor:'#d97706',bg:'rgba(217,119,6,.08)',brd:'rgba(217,119,6,.3)'}};
+  const tierAtual=tierMap[c.tier]||null;
+
+  // NPS
+  const nps=cs.nps_atual;
+  const npsColor=nps!=null?(nps>=9?'#16a34a':nps>=7?'#d97706':'#dc2626'):'#6b7280';
+
+  // Datas formatadas
+  const fmtDt=s=>s?new Date(s+'T00:00:00').toLocaleDateString('pt-BR'):'—';
+
+  // Aba conteúdo
+  let abaConteudo='';
+  if(abaAtiva==='info'){
+    // Bloco: Dados do cliente
+    const dadosGrid=`
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px">
+        <div><div style="font-size:11px;color:var(--text-3);margin-bottom:2px">Responsável</div><div style="font-size:14px;font-weight:700;color:var(--text)">${c.contact_name||c.company_name||'—'}</div></div>
+        <div><div style="font-size:11px;color:var(--text-3);margin-bottom:2px">Segmento</div><div style="font-size:14px;font-weight:700;color:var(--text)">${c.niche||'—'}</div></div>
+        <div><div style="font-size:11px;color:var(--text-3);margin-bottom:2px">Gestora</div><div style="font-size:14px;font-weight:700;color:var(--text)">${c.manager||'—'}</div></div>
+        <div><div style="font-size:11px;color:var(--text-3);margin-bottom:2px">Início do contrato</div><div style="font-size:14px;font-weight:700;color:var(--text)">${startFmt}</div></div>
+        <div><div style="font-size:11px;color:var(--text-3);margin-bottom:2px">Término do contrato</div><div style="font-size:14px;font-weight:700;color:var(--text)">${endFmt}</div></div>
+        <div><div style="font-size:11px;color:var(--text-3);margin-bottom:2px">Vigência</div><div style="font-size:14px;font-weight:700;color:var(--text)">${c.contract_months?c.contract_months+' meses':'—'}</div></div>
+        ${c.city?`<div><div style="font-size:11px;color:var(--text-3);margin-bottom:2px">Cidade</div><div style="font-size:14px;font-weight:700;color:var(--text)">${c.city}</div></div>`:''}
+        ${(c.phone||c.whatsapp)?`<div><div style="font-size:11px;color:var(--text-3);margin-bottom:2px">WhatsApp</div><div style="font-size:14px;font-weight:700;color:var(--text)">${c.phone||c.whatsapp}</div></div>`:''}
+        ${c.email?`<div><div style="font-size:11px;color:var(--text-3);margin-bottom:2px">E-mail</div><div style="font-size:14px;font-weight:700;color:var(--text)"><a href="mailto:${c.email}" style="color:var(--brand)">${c.email}</a></div></div>`:''}
+      </div>`;
+
+    // Bloco: Tempo de contrato
+    const tempoContrato=ctrato?`
+      <div style="background:var(--surface);border:1.5px solid var(--border);border-radius:12px;padding:20px;margin-bottom:16px">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span style="font-size:15px;font-weight:700;color:var(--text)">Tempo de contrato</span>
+          <span style="margin-left:auto;font-size:15px;font-weight:800;color:${ctrato.cor}">${ctrato.label}</span>
+        </div>
+        <div style="height:10px;background:var(--surface-2);border-radius:5px;overflow:hidden;margin-bottom:8px">
+          <div style="height:100%;width:${ctrato.pct}%;background:${ctrato.cor};border-radius:5px"></div>
+        </div>
+        <div style="display:flex;justify-content:space-between">
+          <span style="font-size:12px;color:var(--text-3)">${ctrato.ini}</span>
+          <span style="font-size:12px;color:var(--text-3)">${ctrato.pct}% do contrato cumprido</span>
+          <span style="font-size:12px;color:var(--text-3)">${ctrato.fim}</span>
+        </div>
+      </div>`:'' ;
+
+    // Bloco: Etapas do processo
+    const etapas=[
+      {key:'onboarding_feito',label:'Onboarding realizado'},
+      {key:'briefing_feito',label:'Briefing realizado'},
+      {key:'grupo_whats_criado',label:'Grupo de WhatsApp criado'},
+      {key:'feedback_semanal_hoje',label:'Feedback semanal (em andamento)'},
+      {key:'reuniao_mensal_ok',label:'Reunião mensal (em andamento)'},
+    ];
+    const etapasHtml=etapas.map(e=>`
+      <label style="display:flex;align-items:center;gap:10px;cursor:pointer;padding:4px 0">
+        <input type="checkbox" ${cs[e.key]?'checked':''} style="width:18px;height:18px;accent-color:#e11d48;cursor:pointer"
+          onchange="csFichaToggleEtapa('${c.id}','${e.key}',this.checked)"/>
+        <span style="font-size:14px;color:var(--text)">${e.label}</span>
+      </label>`).join('');
+
+    // Bloco: Classificação + Farol (lado a lado)
+    const tierBtnsHtml=['bronze','prata','ouro'].map(tid=>{
+      const t=tierMap[tid];
+      const ativa=c.tier===tid;
+      return`<button onclick="csSetTierFicha('${c.id}','${tid}')"
+        style="flex:1;padding:16px 10px;border-radius:12px;border:2px solid ${ativa?t.brd:'var(--border)'};background:${ativa?t.bg:'var(--surface)'};cursor:pointer;text-align:center;transition:.15s">
+        <div style="font-size:28px;margin-bottom:5px">${t.emoji}</div>
+        <div style="font-size:13px;font-weight:${ativa?800:600};color:${ativa?t.cor:'var(--text-2)'}">${t.label}</div>
+        <div style="font-size:11px;color:var(--text-3)">${t.sub}</div>
+      </button>`;
+    }).join('');
+
+    const farolBtnsHtml=[['baixo','🟢','Saudável','Bom engajamento e satisfação'],['medio','🟡','Atenção','Mudança no comportamento'],['alto','🔴','Em risco','Sinais de cancelamento']].map(([fid,femoji,flabel,fsub])=>{
+      const fm=farolMap[fid];
+      const ativa=c.churn_risk===fid;
+      return`<button onclick="csFichaSetFarol('${c.id}','${fid}')"
+        style="flex:1;padding:16px 10px;border-radius:12px;border:2px solid ${ativa?fm.brd:'var(--border)'};background:${ativa?fm.bg:'var(--surface)'};cursor:pointer;text-align:center;transition:.15s">
+        <div style="font-size:22px;margin-bottom:5px">${femoji}</div>
+        <div style="font-size:13px;font-weight:${ativa?800:600};color:${ativa?fm.cor:'var(--text-2)'}">${flabel}</div>
+        <div style="font-size:11px;color:var(--text-3)">${fsub}</div>
+      </button>`;
+    }).join('');
+
+    abaConteudo=`
+      <div style="display:grid;grid-template-columns:1fr 340px;gap:20px;align-items:start">
+        <!-- COLUNA ESQUERDA -->
+        <div style="display:flex;flex-direction:column;gap:16px">
+          <!-- Dados do cliente -->
+          <div style="background:var(--surface);border:1.5px solid var(--border);border-radius:12px;padding:20px">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:16px">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+              <span style="font-size:15px;font-weight:700;color:var(--text)">Dados do cliente</span>
+            </div>
+            ${dadosGrid}
+          </div>
+          <!-- Tempo de contrato -->
+          ${tempoContrato}
+          <!-- Etapas do processo -->
+          <div style="background:var(--surface);border:1.5px solid var(--border);border-radius:12px;padding:20px">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="2"><path d="M12 2v20M2 12h20"/></svg>
+              <span style="font-size:15px;font-weight:700;color:var(--text)">Etapas do processo</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:4px">${etapasHtml}</div>
+          </div>
+          <!-- Classificação + Farol -->
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+            <div style="background:var(--surface);border:1.5px solid var(--border);border-radius:12px;padding:20px">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
+                <span style="font-size:16px">🏆</span>
+                <span style="font-size:15px;font-weight:700;color:var(--text)">Classificação do cliente</span>
+              </div>
+              <div style="display:flex;gap:8px">${tierBtnsHtml}</div>
+            </div>
+            <div style="background:var(--surface);border:1.5px solid var(--border);border-radius:12px;padding:20px">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
+                <span style="font-size:16px">🚦</span>
+                <span style="font-size:15px;font-weight:700;color:var(--text)">Farol do cliente</span>
+              </div>
+              <div style="display:flex;gap:8px">${farolBtnsHtml}</div>
+            </div>
+          </div>
+        </div>
+        <!-- COLUNA DIREITA -->
+        <div style="display:flex;flex-direction:column;gap:16px">
+          <!-- Últimos registros -->
+          <div style="background:var(--surface);border:1.5px solid var(--border);border-radius:12px;padding:20px">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:16px">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              <span style="font-size:15px;font-weight:700;color:var(--text)">Últimos registros</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:12px">
+              <!-- Feedback semanal com status -->
+              ${(()=>{
+                const stFeed=_getFeedbackStatus(c,hoje);
+                const feedCor=stFeed==='concluido'?'#16a34a':stFeed==='aguardando'?'#d97706':'#6b7280';
+                const feedLabel=stFeed==='concluido'?'Concluído':stFeed==='aguardando'?'Aguardando resposta':'Pendente';
+                const prxFeed=stFeed==='pendente'?`<button onclick="csAvancarFeedback('${c.id}','aguardando')" style="font-size:11px;padding:4px 10px;border-radius:6px;border:1px solid #d97706;background:transparent;color:#d97706;cursor:pointer">Solicitar →</button>`:
+                              stFeed==='aguardando'?`<button onclick="csAvancarFeedback('${c.id}','concluido')" style="font-size:11px;padding:4px 10px;border-radius:6px;border:1px solid #16a34a;background:transparent;color:#16a34a;cursor:pointer">Registrar ✓</button>`:'';
+                return`<div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+                    <span style="font-size:12px;font-weight:600;color:var(--text-2)">Feedback semanal</span>
+                    <div style="display:flex;align-items:center;gap:8px">
+                      <span style="font-size:11px;font-weight:700;color:${feedCor};background:${feedCor}15;padding:2px 8px;border-radius:5px">${feedLabel}</span>
+                      ${prxFeed}
+                    </div>
+                  </div>
+                  <div style="font-size:12px;color:var(--text-3)">Último: ${fmtDt(cs.ultimo_feedback_semanal)}</div>
+                </div>`;
+              })()}
+              <div style="height:1px;background:var(--border)"></div>
+              <!-- Reunião mensal com status -->
+              ${(()=>{
+                const stReu=_getReuniaoStatus(c,hoje);
+                const reuCor=stReu==='concluido'?'#16a34a':stReu==='aguardando'?'#d97706':'#6b7280';
+                const reuLabel=stReu==='concluido'?'Concluída':stReu==='aguardando'?'Aguardando confirmação':'Pendente';
+                const prxReu=stReu==='pendente'?`<button onclick="csAvancarReuniao('${c.id}','aguardando')" style="font-size:11px;padding:4px 10px;border-radius:6px;border:1px solid #d97706;background:transparent;color:#d97706;cursor:pointer">Agendar →</button>`:
+                              stReu==='aguardando'?`<button onclick="csAvancarReuniao('${c.id}','concluido')" style="font-size:11px;padding:4px 10px;border-radius:6px;border:1px solid #16a34a;background:transparent;color:#16a34a;cursor:pointer">Registrar ✓</button>`:'';
+                return`<div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+                    <span style="font-size:12px;font-weight:600;color:var(--text-2)">Reunião mensal</span>
+                    <div style="display:flex;align-items:center;gap:8px">
+                      <span style="font-size:11px;font-weight:700;color:${reuCor};background:${reuCor}15;padding:2px 8px;border-radius:5px">${reuLabel}</span>
+                      ${prxReu}
+                    </div>
+                  </div>
+                  <div style="font-size:12px;color:var(--text-3)">Última: ${fmtDt(cs.ultima_reuniao_mensal)}</div>
+                </div>`;
+              })()}
+              <div style="height:1px;background:var(--border)"></div>
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <div style="display:flex;align-items:center;gap:10px">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                  <span style="font-size:13px;color:var(--text-2)">Último NPS</span>
+                </div>
+                ${nps!=null?`<span style="font-size:13px;font-weight:800;color:${npsColor};background:${npsColor}15;border-radius:6px;padding:3px 10px">${nps}/10</span>`:`<span style="font-size:13px;color:var(--text-3)">—</span>`}
+              </div>
+            </div>
+          </div>
+          <!-- Observações da CS -->
+          <div style="background:var(--surface);border:1.5px solid var(--border);border-radius:12px;padding:20px">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+              <div style="display:flex;align-items:center;gap:8px">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                <span style="font-size:15px;font-weight:700;color:var(--text)">Observações da CS</span>
+              </div>
+              <button onclick="csFichaEditarObs('${c.id}')" style="background:none;border:none;cursor:pointer;color:var(--text-3);padding:4px">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+              </button>
+            </div>
+            <div id="cs-ficha-obs-display" style="font-size:13px;color:${cs.obs?'var(--text-2)':'var(--text-3)'};line-height:1.6;min-height:40px">
+              ${cs.obs||'<em>Nenhuma observação registrada. Clique no lápis para adicionar.</em>'}
+            </div>
+            <textarea id="cs-ficha-obs-input" style="display:none;width:100%;box-sizing:border-box;font-size:13px;line-height:1.6;border:1px solid var(--border);border-radius:8px;padding:10px;background:var(--surface-2);color:var(--text);resize:vertical" rows="4"
+              onblur="csFichaSalvarObs('${c.id}',this.value)">${cs.obs||''}</textarea>
+          </div>
+          <!-- Registrar contato rápido -->
+          <div style="background:var(--surface);border:1.5px solid var(--border);border-radius:12px;padding:20px">
+            <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:12px">📝 Registrar contato</div>
+            <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="openCsClientModal('${c.id}')">
+              Abrir ficha completa de registro
+            </button>
+          </div>
         </div>
       </div>`;
-    }).join('')}
-  </div>`;
-  return filterBadge+(html||'');
+  } else if(abaAtiva==='nps'){
+    abaConteudo=`<div style="text-align:center;padding:60px 24px;color:var(--text-3)">
+      <div style="font-size:40px;margin-bottom:12px">📊</div>
+      <div style="font-size:15px;font-weight:600;color:var(--text);margin-bottom:6px">Histórico de NPS — em breve</div>
+      <div style="font-size:13px">Esta seção será implementada na próxima etapa.</div>
+    </div>`;
+  } else if(abaAtiva==='historico'){
+    abaConteudo=`<div style="text-align:center;padding:60px 24px;color:var(--text-3)">
+      <div style="font-size:40px;margin-bottom:12px">🕐</div>
+      <div style="font-size:15px;font-weight:600;color:var(--text);margin-bottom:6px">Histórico de contatos — em breve</div>
+      <div style="font-size:13px">Esta seção será implementada na próxima etapa.</div>
+    </div>`;
+  }
+
+  const fichaEl=document.getElementById('cs-ficha-cliente');
+  if(!fichaEl)return;
+  fichaEl.innerHTML=`
+    <!-- Voltar -->
+    <div style="margin-bottom:20px">
+      <button onclick="voltarParaCarteira()" style="background:none;border:none;cursor:pointer;display:flex;align-items:center;gap:6px;color:var(--text-3);font-size:14px;padding:0">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+        Voltar para a Carteira
+      </button>
+    </div>
+    <!-- Header do cliente -->
+    <div style="display:flex;align-items:center;gap:16px;margin-bottom:24px;flex-wrap:wrap">
+      <div style="width:56px;height:56px;border-radius:14px;background:linear-gradient(135deg,#fce7f3,#fdf4ff);display:flex;align-items:center;justify-content:center;font-size:26px;flex-shrink:0">
+        ${c.tier==='ouro'?'🥇':c.tier==='prata'?'🥈':c.tier==='bronze'?'🥉':'🏢'}
+      </div>
+      <div style="flex:1">
+        <div style="font-size:22px;font-weight:800;color:var(--text)">${c.company_name}</div>
+        <div style="font-size:13px;color:var(--text-3);margin-top:2px">${c.niche||'—'} · ${c.manager||'—'}</div>
+      </div>
+      <span style="font-size:12px;font-weight:700;padding:6px 14px;border-radius:20px;background:${c.status==='ativo'?'rgba(22,163,74,.12)':'rgba(107,114,128,.12)'};color:${c.status==='ativo'?'#16a34a':'#6b7280'}">
+        ${c.status==='ativo'?'● Ativo':'● '+c.status}
+      </span>
+    </div>
+    <!-- Abas internas -->
+    <div style="display:flex;gap:0;border-bottom:2px solid var(--border);margin-bottom:24px">
+      ${[['info','ⓘ Informações gerais'],['nps','📊 NPS'],['historico','🕐 Histórico']].map(([id,label])=>`
+        <button onclick="renderFichaCs('${c.id}','${id}')"
+          style="padding:12px 20px;background:none;border:none;cursor:pointer;font-size:14px;font-weight:${abaAtiva===id?700:500};color:${abaAtiva===id?'#e11d48':'var(--text-3)'};border-bottom:2px solid ${abaAtiva===id?'#e11d48':'transparent'};margin-bottom:-2px;transition:.15s">
+          ${label}
+        </button>`).join('')}
+    </div>
+    <!-- Conteúdo da aba -->
+    <div>${abaConteudo}</div>
+  `;
+}
+
+function csFichaToggleEtapa(clientId,key,val){
+  const c=clients.find(x=>x.id===clientId);if(!c)return;
+  if(!c.cd_cs)c.cd_cs={};
+  c.cd_cs[key]=val;
+  saveAll();showToast(val?'Etapa marcada ✓':'Etapa desmarcada');
+}
+
+function csSetTierFicha(clientId,tierId){
+  const c=clients.find(x=>x.id===clientId);if(!c)return;
+  c.tier=(c.tier===tierId?null:tierId);
+  saveAll();
+  const labels={bronze:'🥉 Bronze',prata:'🥈 Prata',ouro:'🥇 Ouro'};
+  showToast(c.tier?`${labels[c.tier]} definido`:'Classificação removida');
+  renderFichaCs(clientId,'info');
+}
+
+function csFichaSetFarol(clientId,nivel){
+  const c=clients.find(x=>x.id===clientId);if(!c)return;
+  c.churn_risk=nivel;
+  saveAll();
+  showToast({baixo:'🟢 Saudável',medio:'🟡 Atenção',alto:'🔴 Em risco'}[nivel]);
+  renderFichaCs(clientId,'info');
+}
+
+function csFichaEditarObs(clientId){
+  const display=document.getElementById('cs-ficha-obs-display');
+  const input=document.getElementById('cs-ficha-obs-input');
+  if(!display||!input)return;
+  display.style.display='none';
+  input.style.display='block';
+  input.focus();
+}
+
+function csFichaSalvarObs(clientId,val){
+  const c=clients.find(x=>x.id===clientId);if(!c)return;
+  if(!c.cd_cs)c.cd_cs={};
+  c.cd_cs.obs=val;
+  saveAll();
+  const display=document.getElementById('cs-ficha-obs-display');
+  const input=document.getElementById('cs-ficha-obs-input');
+  if(display){display.style.display='block';display.innerHTML=val||'<em>Nenhuma observação registrada. Clique no lápis para adicionar.</em>';}
+  if(input)input.style.display='none';
+  showToast('Observação salva');
 }
 
 function renderCsChecklist(ativos,hoje){
@@ -8560,43 +9530,64 @@ function renderCsLog(ativos){
 }
 
 function renderCsRenovacoes(ativos,hoje){
-  const lista=ativos.filter(c=>c.start_date&&c.contract_months).map(c=>{
-    const exp=new Date(c.start_date);exp.setMonth(exp.getMonth()+Number(c.contract_months));
-    const diff=Math.round((exp-hoje)/(1000*60*60*24));
-    return{c,exp,diff};
-  }).sort((a,b)=>a.diff-b.diff).slice(0,20);
+  // Só clientes na fase "Processo de renovação" (f9)
+  const emRenovacao=ativos.filter(c=>c.cs_fase==='f9');
 
-  return`<div style="display:flex;flex-direction:column;gap:8px">
-    <div style="font-size:12px;color:var(--text-3);margin-bottom:8px">Acompanhe os contratos prestes a vencer para atuar preventivamente e identificar oportunidades de upsell.</div>
-    ${lista.map(({c,exp,diff})=>{
-      const cor=diff<0?'#dc2626':diff<=30?'#d97706':diff<=60?'#d97706':'#16a34a';
-      const label=diff<0?`Venceu há ${Math.abs(diff)}d`:diff===0?'Vence hoje':`${diff}d restantes`;
-      const expStr=exp.toLocaleDateString('pt-BR');
+  if(emRenovacao.length===0){
+    return`<div style="text-align:center;padding:60px 24px;color:var(--text-3)">
+      <div style="font-size:40px;margin-bottom:12px">🔄</div>
+      <div style="font-size:14px;font-weight:600;margin-bottom:4px">Nenhum cliente em processo de renovação</div>
+      <div style="font-size:12px">Na aba <strong>📌 Fases</strong>, mova um cliente para <strong>Processo de renovação</strong> para ele aparecer aqui.</div>
+    </div>`;
+  }
+
+  // Etapas simplificadas
+  const ETAPAS=[
+    {id:'rv0',label:'Primeiro contato',cor:'#3b82f6',icone:'📞'},
+    {id:'rv1',label:'Negociação',cor:'#d97706',icone:'🤝'},
+    {id:'rv2',label:'Renovou',cor:'#16a34a',icone:'✅'},
+    {id:'rv3',label:'Não renovou',cor:'#dc2626',icone:'❌'},
+  ];
+
+  return`<div style="display:flex;flex-direction:column;gap:10px">
+    <div style="font-size:12px;color:var(--text-3);margin-bottom:4px">Clientes movidos para <strong>Processo de renovação</strong> nas Fases. Atualize a etapa conforme o andamento.</div>
+    ${emRenovacao.map(c=>{
       const cs=c.cd_cs||{};
-      return`<div style="background:var(--surface);border:1px solid ${cor}30;border-left:3px solid ${cor};border-radius:10px;padding:14px 18px">
-        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-          <div style="flex:1;min-width:160px">
-            <div style="font-size:13px;font-weight:700;color:var(--text)">${c.company_name}</div>
-            <div style="font-size:11px;color:var(--text-3)">${c.niche||'—'} · ${c.manager||'—'}</div>
+      const etapaAtual=cs.renovacao_etapa_v2||'rv0';
+      const etapa=ETAPAS.find(e=>e.id===etapaAtual)||ETAPAS[0];
+      // Vencimento do contrato
+      let vencInfo='';
+      if(c.start_date&&c.contract_months){
+        const exp=new Date(c.start_date+'T00:00:00');exp.setMonth(exp.getMonth()+Number(c.contract_months));
+        const diff=Math.round((exp-hoje)/(1000*60*60*24));
+        const corV=diff<0?'#dc2626':diff<=30?'#d97706':'#6b7280';
+        const labelV=diff<0?`Venceu há ${Math.abs(diff)}d`:diff===0?'Vence hoje':`Vence em ${diff}d (${exp.toLocaleDateString('pt-BR')})`;
+        vencInfo=`<span style="font-size:11px;font-weight:600;color:${corV}">⏳ ${labelV}</span>`;
+      }
+      const renovou=etapaAtual==='rv2';
+      const naoRenovou=etapaAtual==='rv3';
+      const cardBorder=renovou?'#16a34a':naoRenovou?'#dc2626':etapa.cor;
+      return`<div style="background:var(--surface);border:1.5px solid ${cardBorder}30;border-left:4px solid ${cardBorder};border-radius:12px;padding:14px 18px">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+          <div style="flex:1;min-width:140px">
+            <div style="font-size:14px;font-weight:700;color:var(--text)">${c.company_name}</div>
+            <div style="font-size:11px;color:var(--text-3);margin-top:2px">${c.niche||'—'} · ${c.manager||'—'}</div>
           </div>
-          <div style="text-align:right;flex-shrink:0">
-            <div style="font-size:13px;font-weight:800;color:${cor}">${label}</div>
-            <div style="font-size:11px;color:var(--text-3)">Vence em ${expStr}</div>
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px">
+            <span style="font-size:11px;font-weight:700;padding:3px 10px;border-radius:20px;background:${etapa.cor}18;color:${etapa.cor}">${etapa.icone} ${etapa.label}</span>
+            ${vencInfo}
           </div>
         </div>
-        <!-- Pipeline de renovação 6 etapas -->
-        <div style="margin-top:10px">
-          <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px">
-            ${CS_RENOVACAO_ETAPAS.map(et=>{
-              const ativa=(cs.renovacao_etapa||'r0')===et.id;
-              const corEt={r0:'#6b7280',r1:'#3b82f6',r2:'#8b5cf6',r3:'#d97706',r4:'#16a34a',r5:'#dc2626'}[et.id]||'#6b7280';
-              return`<button onclick="saveCsRenovacaoEtapa('${c.id}','${et.id}')"
-                style="font-size:10px;font-weight:${ativa?700:500};padding:3px 9px;border-radius:5px;border:1.5px solid ${ativa?corEt:corEt+'50'};background:${ativa?corEt+'18':'transparent'};color:${ativa?corEt:'var(--text-3)'};cursor:pointer;transition:.15s">${et.label}</button>`;
-            }).join('')}
-          </div>
-          <input class="inp" value="${cs.renovacao_obs||''}" placeholder="Observação de renovação..." style="width:100%;box-sizing:border-box;font-size:12px"
-            onblur="saveCsRenovacaoObs('${c.id}',this.value)" onkeydown="if(event.key==='Enter')this.blur()"/>
+        <!-- Etapas -->
+        <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px">
+          ${ETAPAS.map(et=>{
+            const ativa=etapaAtual===et.id;
+            return`<button onclick="salvarRenovacaoEtapaV2('${c.id}','${et.id}')"
+              style="font-size:11px;font-weight:${ativa?700:500};padding:5px 12px;border-radius:7px;border:1.5px solid ${ativa?et.cor:et.cor+'50'};background:${ativa?et.cor:'transparent'};color:${ativa?'#fff':et.cor};cursor:pointer;transition:.15s">${et.icone} ${et.label}</button>`;
+          }).join('')}
         </div>
+        <input class="inp" value="${cs.renovacao_obs||''}" placeholder="Observação sobre a renovação..." style="width:100%;box-sizing:border-box;font-size:12px"
+          onblur="saveCsRenovacaoObs('${c.id}',this.value)" onkeydown="if(event.key==='Enter')this.blur()"/>
       </div>`;
     }).join('')}
   </div>`;
@@ -8630,17 +9621,33 @@ function openCsClientModal(clientId){
     c.service_type?`🏷️ ${c.service_type}`:'',
   ].filter(Boolean);
 
+  const TIER_DEFS=[{id:'bronze',emoji:'🥉',label:'Bronze',cor:'#b45309',bg:'rgba(180,83,9,.08)',desc:'Cliente em desenvolvimento'},{id:'prata',emoji:'🥈',label:'Prata',cor:'#6b7280',bg:'rgba(107,114,128,.08)',desc:'Cliente consolidado'},{id:'ouro',emoji:'🥇',label:'Ouro',cor:'#d97706',bg:'rgba(217,119,6,.08)',desc:'Cliente estratégico'}];
+  const tierCardsBtns=TIER_DEFS.map(t=>{
+    const ativa=c.tier===t.id;
+    return`<button type="button" onclick="csSetTierModal('${c.id}','${t.id}',this)" style="flex:1;min-width:80px;padding:10px 8px;border-radius:10px;border:2px solid ${ativa?t.cor:t.cor+'40'};background:${ativa?t.bg:'transparent'};cursor:pointer;text-align:center;transition:.15s"><div style="font-size:22px;margin-bottom:3px">${t.emoji}</div><div style="font-size:12px;font-weight:${ativa?800:600};color:${ativa?t.cor:'var(--text-2)'}">${t.label}</div><div style="font-size:10px;color:var(--text-3)">${t.desc}</div></button>`;
+  }).join('');
+
   const infoCliente=`
     <div style="background:var(--surface-2);border-radius:10px;padding:14px;margin-bottom:12px">
       <div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">📋 Informações do Cliente</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
         <div><div style="font-size:10px;color:var(--text-3)">Nicho</div><div style="font-size:13px;font-weight:600;color:var(--text)">${c.niche||'—'}</div></div>
-        <div><div style="font-size:10px;color:var(--text-3)">Gestora</div><div style="font-size:13px;font-weight:600;color:var(--text)">${c.manager||'—'}</div></div>
+        <div><div style="font-size:10px;color:var(--text-3)">Gestora responsável</div><div style="font-size:13px;font-weight:600;color:var(--text)">${c.manager||'—'}</div></div>
+        <div><div style="font-size:10px;color:var(--text-3)">Responsável no cliente</div><div style="font-size:13px;font-weight:600;color:var(--text)">${c.contact_name||'—'}</div></div>
+        <div><div style="font-size:10px;color:var(--text-3)">Cidade</div><div style="font-size:13px;font-weight:600;color:var(--text)">${c.city||'—'}</div></div>
+        <div><div style="font-size:10px;color:var(--text-3)">WhatsApp</div><div style="font-size:13px;font-weight:600;color:var(--text)">${c.phone||c.whatsapp||'—'}</div></div>
+        <div><div style="font-size:10px;color:var(--text-3)">E-mail</div><div style="font-size:13px;font-weight:600;color:var(--text)">${c.email?`<a href="mailto:${c.email}" style="color:var(--brand)">${c.email}</a>`:'—'}</div></div>
         <div><div style="font-size:10px;color:var(--text-3)">Início do contrato</div><div style="font-size:13px;font-weight:600;color:var(--text)">${startDate}</div></div>
         <div><div style="font-size:10px;color:var(--text-3)">Término do contrato</div><div style="font-size:13px;font-weight:600;color:${endDate==='—'?'var(--text-3)':'var(--text)'}">${endDate}</div></div>
         <div><div style="font-size:10px;color:var(--text-3)">Meses contratados</div><div style="font-size:13px;font-weight:600;color:var(--text)">${c.contract_months?c.contract_months+'m':'—'}</div></div>
-        <div><div style="font-size:10px;color:var(--text-3)">WhatsApp</div><div style="font-size:13px;font-weight:600;color:var(--text)">${c.phone||c.whatsapp||'—'}</div></div>
+        <div><div style="font-size:10px;color:var(--text-3)">Status</div><div style="font-size:13px;font-weight:600;color:var(--text)">${c.status==='ativo'?'🟢 Ativo':c.status==='pausado'?'🟡 Pausado':'⚫ '+c.status}</div></div>
       </div>
+      ${(c.cd_acesso?.instagram||c.cd_acesso?.site)?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        ${c.cd_acesso?.instagram?`<a href="${c.cd_acesso.instagram.startsWith('http')?c.cd_acesso.instagram:'https://instagram.com/'+c.cd_acesso.instagram}" target="_blank" style="font-size:11px;background:linear-gradient(135deg,#f43f5e,#a855f7);color:#fff;border-radius:6px;padding:4px 10px;text-decoration:none;font-weight:600">📸 Instagram</a>`:''}
+        ${c.cd_acesso?.site?`<a href="${c.cd_acesso.site.startsWith('http')?c.cd_acesso.site:'https://'+c.cd_acesso.site}" target="_blank" style="font-size:11px;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:4px 10px;text-decoration:none;color:var(--text);font-weight:500">🌐 Site</a>`:''}
+      </div>`:''}
+      ${c.notes?`<div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:4px"><div style="font-size:10px;color:var(--text-3);margin-bottom:4px;font-weight:700;text-transform:uppercase">📝 Observações</div><div style="font-size:12px;color:var(--text-2);line-height:1.5">${c.notes}</div></div>`:''}
+
       ${(()=>{const ct=_csContratoInfo(c,new Date(new Date().setHours(0,0,0,0)));if(!ct)return'';return`
       <div style="margin-bottom:10px;padding:10px;background:${ct.cor}10;border:1px solid ${ct.cor}30;border-radius:8px">
         <div style="display:flex;justify-content:space-between;margin-bottom:6px">
@@ -8660,6 +9667,11 @@ function openCsClientModal(clientId){
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           ${servicos.map(s=>`<span style="font-size:11px;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:3px 8px;font-weight:500">${s}</span>`).join('')}
         </div>`:''}
+      <!-- Tier do cliente -->
+      <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
+        <div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">🏆 Classificação do cliente</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">${tierCardsBtns}</div>
+      </div>
     </div>`;
 
   const body=`<div style="display:flex;flex-direction:column;gap:12px">
@@ -8695,20 +9707,95 @@ function openCsClientModal(clientId){
       </div>
       <textarea class="inp" id="csm-log-obs" rows="2" placeholder="Observações do contato..." style="margin-top:6px;width:100%;box-sizing:border-box"></textarea>
     </div>
-    <div><label class="lbl">Farol / Risco de Churn</label>
-      <select class="inp" id="csm-churn" style="margin-top:4px">
-        <option value="">—</option>
-        <option value="baixo" ${c.churn_risk==='baixo'?'selected':''}>🟢 Saudável (Baixo risco)</option>
-        <option value="medio" ${c.churn_risk==='medio'?'selected':''}>🟡 Atenção (Risco médio)</option>
-        <option value="alto" ${c.churn_risk==='alto'?'selected':''}>🔴 Em risco (Alto risco)</option>
-      </select>
+    <!-- FAROL / RISCO DE CHURN -->
+    <div style="border:1.5px solid var(--border);border-radius:12px;padding:16px">
+      <div style="font-size:13px;font-weight:800;color:var(--text);margin-bottom:14px">🚦 Farol / Risco de Churn</div>
+      <!-- Botões saudável / atenção / risco -->
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:14px">
+        ${[{v:'baixo',emoji:'🟢',label:'Saudável',cor:'#16a34a',bg:'rgba(22,163,74,.08)',brd:'rgba(22,163,74,.5)'},{v:'medio',emoji:'🟡',label:'Atenção',cor:'#d97706',bg:'rgba(217,119,6,.08)',brd:'rgba(217,119,6,.5)'},{v:'alto',emoji:'🔴',label:'Risco',cor:'#dc2626',bg:'rgba(220,38,38,.08)',brd:'rgba(220,38,38,.5)'}].map(opt=>{
+          const ativa=c.churn_risk===opt.v;
+          return`<button type="button" id="farol-btn-${opt.v}" onclick="csmSelecionarFarol('${opt.v}')"
+            style="padding:14px 8px;border-radius:10px;border:2px solid ${ativa?opt.brd:'var(--border)'};background:${ativa?opt.bg:'var(--surface)'};cursor:pointer;text-align:center;transition:.15s">
+            <div style="font-size:18px;margin-bottom:4px">${opt.emoji}</div>
+            <div style="font-size:12px;font-weight:${ativa?800:600};color:${ativa?opt.cor:'var(--text-2)'}">${opt.label}</div>
+          </button>`;
+        }).join('')}
+      </div>
+      <input type="hidden" id="csm-churn" value="${c.churn_risk||''}"/>
+      <!-- Motivo -->
+      <div style="margin-bottom:10px">
+        <label class="lbl">Motivo da classificação</label>
+        <select class="inp" id="csm-farol-motivo" style="margin-top:4px">
+          <option value="">Selecionar motivo</option>
+          <option value="engajado" ${cs.farol_motivo==='engajado'?'selected':''}>✅ Cliente engajado e satisfeito</option>
+          <option value="distante" ${cs.farol_motivo==='distante'?'selected':''}>📉 Ficou distante / menos responsivo</option>
+          <option value="cancelou_reuniao" ${cs.farol_motivo==='cancelou_reuniao'?'selected':''}>❌ Cancelou reuniões sem reagendar</option>
+          <option value="questiona_valor" ${cs.farol_motivo==='questiona_valor'?'selected':''}>❓ Questiona se vale a pena continuar</option>
+          <option value="mencionou_cancelar" ${cs.farol_motivo==='mencionou_cancelar'?'selected':''}>⚠️ Mencionou cancelar ou não renovar</option>
+          <option value="outra_agencia" ${cs.farol_motivo==='outra_agencia'?'selected':''}>🏢 Procurando outra agência</option>
+          <option value="insatisfacao_recorrente" ${cs.farol_motivo==='insatisfacao_recorrente'?'selected':''}>🔴 Insatisfação recorrente e intensa</option>
+          <option value="outro" ${cs.farol_motivo==='outro'?'selected':''}>📝 Outro</option>
+        </select>
+      </div>
+      <!-- Datas -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
+        <div>
+          <label class="lbl">Última revisão do farol</label>
+          <input class="inp" type="date" id="csm-farol-ultima" value="${cs.farol_ultima_revisao||new Date().toISOString().slice(0,10)}" style="margin-top:4px"/>
+        </div>
+        <div>
+          <label class="lbl">Próxima revisão</label>
+          <input class="inp" type="date" id="csm-farol-proxima" value="${cs.farol_proxima_revisao||''}" style="margin-top:4px"/>
+        </div>
+      </div>
+      <!-- Justificativa -->
+      <div style="margin-bottom:12px">
+        <label class="lbl">Justificativa da classificação</label>
+        <textarea class="inp" id="csm-farol-justificativa" rows="2" placeholder="Descreva o motivo da classificação..." style="margin-top:4px;width:100%;box-sizing:border-box">${cs.farol_justificativa||''}</textarea>
+      </div>
+      <!-- Plano de ação de retenção -->
+      <div style="border-top:1px solid var(--border);padding-top:12px;margin-bottom:10px">
+        <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:8px">Plano de ação de retenção</div>
+        <textarea class="inp" id="csm-plano-retencao" rows="2" placeholder="O que será feito para recuperar o cliente?" style="width:100%;box-sizing:border-box">${cs.plano_retencao||''}</textarea>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;align-items:end">
+          <div>
+            <label class="lbl">Prazo para execução</label>
+            <input class="inp" type="date" id="csm-plano-prazo" value="${cs.plano_retencao_prazo||''}" style="margin-top:4px"/>
+          </div>
+          <div>
+            <label class="lbl" style="display:block;margin-bottom:6px">Necessita intervenção do head?</label>
+            <div style="display:flex;gap:12px;align-items:center">
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px">
+                <input type="radio" name="csm-head" id="csm-head-sim" value="sim" ${cs.intervencao_head==='sim'?'checked':''} style="accent-color:#e11d48"/> Sim
+              </label>
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px">
+                <input type="radio" name="csm-head" id="csm-head-nao" value="nao" ${cs.intervencao_head!=='sim'?'checked':''} style="accent-color:#e11d48"/> Não
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
     <div><label class="lbl">Observação geral CS</label>
       <textarea class="inp" id="csm-obs" rows="2" style="margin-top:4px;width:100%;box-sizing:border-box">${cs.obs||''}</textarea></div>
   </div>`;
-  showInlineModal('CS — '+c.company_name, body, ()=>saveCsClientModal(clientId), 580);
+  const tierEmoji={bronze:'🥉',prata:'🥈',ouro:'🥇'}[c.tier]||'';
+  showInlineModal((tierEmoji?tierEmoji+' ':'')+c.company_name, body, ()=>saveCsClientModal(clientId), 580);
 }
 
+function csmSelecionarFarol(nivel){
+  document.getElementById('csm-churn').value=nivel;
+  const opts=[{v:'baixo',cor:'#16a34a',bg:'rgba(22,163,74,.08)',brd:'rgba(22,163,74,.5)'},{v:'medio',cor:'#d97706',bg:'rgba(217,119,6,.08)',brd:'rgba(217,119,6,.5)'},{v:'alto',cor:'#dc2626',bg:'rgba(220,38,38,.08)',brd:'rgba(220,38,38,.5)'}];
+  opts.forEach(opt=>{
+    const btn=document.getElementById('farol-btn-'+opt.v);
+    if(!btn)return;
+    const ativa=opt.v===nivel;
+    btn.style.border=`2px solid ${ativa?opt.brd:'var(--border)'}`;
+    btn.style.background=ativa?opt.bg:'var(--surface)';
+    const txt=btn.querySelector('div:last-child');
+    if(txt){txt.style.color=ativa?opt.cor:'var(--text-2)';txt.style.fontWeight=ativa?'800':'600';}
+  });
+}
 function saveCsClientModal(clientId){
   const c=clients.find(x=>x.id===clientId);if(!c)return;
   if(!c.cd_cs)c.cd_cs={};
@@ -8722,6 +9809,17 @@ function saveCsClientModal(clientId){
   if(npsVal!==''&&npsVal!==null&&npsVal!==undefined)cs.nps_atual=Number(npsVal);
   const obsVal=document.getElementById('csm-obs')?.value;if(obsVal!==undefined)cs.obs=obsVal;
   const churnVal=document.getElementById('csm-churn')?.value;if(churnVal)c.churn_risk=churnVal;
+  // Novos campos do farol
+  const fMotivo=document.getElementById('csm-farol-motivo')?.value;if(fMotivo!==undefined)cs.farol_motivo=fMotivo;
+  const fUlt=document.getElementById('csm-farol-ultima')?.value;if(fUlt)cs.farol_ultima_revisao=fUlt;
+  const fProx=document.getElementById('csm-farol-proxima')?.value;if(fProx)cs.farol_proxima_revisao=fProx;
+  const fJust=document.getElementById('csm-farol-justificativa')?.value;if(fJust!==undefined)cs.farol_justificativa=fJust;
+  const fPlano=document.getElementById('csm-plano-retencao')?.value;if(fPlano!==undefined)cs.plano_retencao=fPlano;
+  const fPrazo=document.getElementById('csm-plano-prazo')?.value;if(fPrazo)cs.plano_retencao_prazo=fPrazo;
+  const headSim=document.getElementById('csm-head-sim')?.checked;
+  cs.intervencao_head=headSim?'sim':'nao';
+  // Se marcou intervenção do head, registra timestamp
+  if(headSim&&cs.intervencao_head!=='sim')cs.intervencao_head_data=new Date().toISOString().slice(0,10);
   const logTipo=document.getElementById('csm-log-tipo')?.value;
   const logData=document.getElementById('csm-log-data')?.value;
   const logObs=document.getElementById('csm-log-obs')?.value;
@@ -8734,8 +9832,13 @@ function saveCsClientModal(clientId){
   saveAll();
   closeModal('inline-modal');
   showToast('Registrado com sucesso!');
-  renderCs();
-  renderDashboardCsPanel();
+  // Se a ficha individual está aberta, apenas atualiza ela (evita tela em branco)
+  if(window._csFichaClienteId){
+    renderFichaCs(window._csFichaClienteId,'info');
+  } else {
+    renderCs();
+  }
+  renderDashboardCsPanel&&renderDashboardCsPanel();
 }
 
 function openCsLogModal(){
@@ -8794,7 +9897,19 @@ function saveCsRenovacaoEtapa(clientId,etapaId){
   if(!c.cd_cs)c.cd_cs={};
   c.cd_cs.renovacao_etapa=etapaId;
   saveAll();showToast('Etapa de renovação atualizada');
-  // Re-render renovações
+  const isCs=currentSystemUser&&currentSystemUser.level==='cs';
+  const ativos=clients.filter(cl=>cl.status==='ativo'&&(isCs?cl.cs_id===currentSystemUser.id:true));
+  const hoje=new Date();hoje.setHours(0,0,0,0);
+  const el=document.getElementById('cs-tab-renovacoes');
+  if(el)el.innerHTML=renderCsRenovacoes(ativos,hoje);
+}
+function salvarRenovacaoEtapaV2(clientId,etapaId){
+  const c=clients.find(x=>x.id===clientId);if(!c)return;
+  if(!c.cd_cs)c.cd_cs={};
+  c.cd_cs.renovacao_etapa_v2=etapaId;
+  saveAll();
+  const labels={rv0:'Primeiro contato',rv1:'Negociação',rv2:'Renovou ✅',rv3:'Não renovou ❌'};
+  showToast(`${labels[etapaId]||'Etapa'} salva`);
   const isCs=currentSystemUser&&currentSystemUser.level==='cs';
   const ativos=clients.filter(cl=>cl.status==='ativo'&&(isCs?cl.cs_id===currentSystemUser.id:true));
   const hoje=new Date();hoje.setHours(0,0,0,0);
@@ -9212,7 +10327,11 @@ function renderCsReunioes(ativos,hoje){
     </div>
     <div>
       ${window.csPlaybookReuniaoUrl
-        ?`<a href="${window.csPlaybookReuniaoUrl}" target="_blank" class="btn btn-secondary btn-sm">📄 Abrir playbook</a>`
+        ?`<div style="display:flex;gap:6px;flex-wrap:wrap">
+            <a href="${window.csPlaybookReuniaoUrl}" target="_blank" class="btn btn-secondary btn-sm">📄 Abrir playbook</a>
+            <button class="btn btn-secondary btn-sm" onclick="uploadPlaybookReuniao()" title="Substituir">🔄 Trocar</button>
+            <button class="btn btn-secondary btn-sm" onclick="removerPlaybookReuniao()" title="Remover" style="color:#dc2626">🗑 Remover</button>
+          </div>`
         :`<button class="btn btn-secondary btn-sm" onclick="uploadPlaybookReuniao()">⬆️ Subir playbook</button>`}
     </div>
   </div>
@@ -9286,7 +10405,11 @@ function renderCsRotina(){
     </div>
     <div>
       ${window.csPlaybookRotinaUrl
-        ?`<a href="${window.csPlaybookRotinaUrl}" target="_blank" class="btn btn-secondary btn-sm">📄 Abrir playbook</a>`
+        ?`<div style="display:flex;gap:6px;flex-wrap:wrap">
+            <a href="${window.csPlaybookRotinaUrl}" target="_blank" class="btn btn-secondary btn-sm">📄 Abrir playbook</a>
+            <button class="btn btn-secondary btn-sm" onclick="uploadPlaybookRotina()" title="Substituir">🔄 Trocar</button>
+            <button class="btn btn-secondary btn-sm" onclick="removerPlaybookRotina()" title="Remover" style="color:#dc2626">🗑 Remover</button>
+          </div>`
         :`<button class="btn btn-secondary btn-sm" onclick="uploadPlaybookRotina()">⬆️ Subir playbook</button>`}
     </div>
   </div>
@@ -9373,7 +10496,18 @@ function salvarPlaybookReuniao(input){
   const url=URL.createObjectURL(f);
   window.csPlaybookReuniaoUrl=url;
   S.save('cs_playbook_reuniao_url',url);
+  input.value='';
   renderCs();showToast('Playbook salvo');
+}
+function removerPlaybookReuniao(){
+  deleteCallback=()=>{
+    window.csPlaybookReuniaoUrl='';
+    S.save('cs_playbook_reuniao_url','');
+    closeModal('confirm-modal');
+    renderCs();showToast('Playbook removido');
+  };
+  document.getElementById('confirm-text').textContent='Remover o playbook de Reunião de Resultados?';
+  openModal('confirm-modal');
 }
 
 function uploadPlaybookRotina(){document.getElementById('pb-rotina-file').click();}
@@ -9382,7 +10516,18 @@ function salvarPlaybookRotina(input){
   const url=URL.createObjectURL(f);
   window.csPlaybookRotinaUrl=url;
   S.save('cs_playbook_rotina_url',url);
+  input.value='';
   renderCs();showToast('Playbook salvo');
+}
+function removerPlaybookRotina(){
+  deleteCallback=()=>{
+    window.csPlaybookRotinaUrl='';
+    S.save('cs_playbook_rotina_url','');
+    closeModal('confirm-modal');
+    renderCs();showToast('Playbook removido');
+  };
+  document.getElementById('confirm-text').textContent='Remover o playbook de Rotina Semanal?';
+  openModal('confirm-modal');
 }
 
 function adicionarRotinaItem(key){
@@ -9401,6 +10546,7 @@ function removerRotinaItem(key,idx){
   S.save('cs_rotina_semanal',window.csRotinaSemanal);
   renderCs();
 }
+
 
 // ══════════════════════════════════════════════════════
 // ALERTAS
