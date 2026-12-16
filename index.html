@@ -1357,6 +1357,7 @@ body.is-gestor .admin-only,.body.is-sdr .admin-only{display:none!important}
         <th style="padding:9px 16px;text-align:right;background:var(--surface-2);border-bottom:1px solid var(--border);color:var(--text-3);font-size:10px;text-transform:uppercase;letter-spacing:.06em">Clientes</th>
         <th style="padding:9px 16px;text-align:right;background:var(--surface-2);border-bottom:1px solid var(--border);color:var(--text-3);font-size:10px;text-transform:uppercase;letter-spacing:.06em">Novos</th>
         <th style="padding:9px 16px;text-align:right;background:var(--surface-2);border-bottom:1px solid var(--border);color:var(--text-3);font-size:10px;text-transform:uppercase;letter-spacing:.06em">Churns</th>
+        <th style="padding:9px 16px;text-align:right;background:var(--surface-2);border-bottom:1px solid var(--border);color:var(--text-3);font-size:10px;text-transform:uppercase;letter-spacing:.06em" title="MRR perdido ÷ MRR do início do mês">Churn fat.</th>
       </tr></thead>
       <tbody id="cres-hist-tbody"></tbody>
     </table>
@@ -3401,7 +3402,7 @@ function renderDashboardCsPanel(){
       const ltv=ticket&&meses?ticket*meses:0;
       return `<div style="display:flex;align-items:center;gap:10px;padding:8px 10px;background:var(--surface-2);border-radius:8px;border-left:3px solid #ef4444">
         <div style="flex:1;font-size:12px;font-weight:600">${c.company_name}</div>
-        <div style="font-size:11px;color:var(--text-3)">Score: <strong style="color:#ef4444">${sc}</strong></div>
+        <div style="font-size:11px;color:var(--text-3)"><strong style="color:#ef4444">🔴 Vermelho</strong></div>
         ${ltv?`<div style="font-size:11px;color:var(--text-3)">LTV ${fmtK(Math.round(ltv))}</div>`:''}
       </div>`;
     }).join('')}
@@ -3595,7 +3596,6 @@ function renderDashboard(){
     <div style="width:8px;height:8px;border-radius:50%;background:${healthColor(sc)};flex-shrink:0"></div>
     <div style="flex:1;font-size:13px;font-weight:500">${c.company_name}</div>
     ${healthBadge(sc)}
-    <div style="font-size:12px;font-weight:600;color:var(--text-2);min-width:28px;text-align:right">${sc}</div>
   </div>`}).join('');
   document.getElementById('active-badge').textContent=activeClients.length+' ativos';
 
@@ -4038,6 +4038,89 @@ function renderMovementPanel(){
   }).join('');
 }
 
+// ══════════════ FLUXO MENSAL DE CLIENTES (automático) ══════════════
+function _normName(x){return (x||'').toString().trim().toLowerCase();}
+function _nextMonth(m){const[y,mo]=m.split('-').map(Number);const d=new Date(y,mo,1);return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;}
+function _clientExitMonth(c){
+  if(c.exit_date)return c.exit_date.slice(0,7);
+  const mv=movements.find(x=>x.type==='saida'&&(x.client_id===c.id||_normName(x.name)===_normName(c.company_name)));
+  return mv?mv.month:null;
+}
+// Clientes ativos antes do dia 1 do mês informado
+function _activeAtStartOf(month){
+  return clients.filter(c=>{
+    const sm=(c.start_date||'').slice(0,7);
+    if(sm&&sm>=month)return false;
+    if(c.status==='cancelado'){const em=_clientExitMonth(c);return em?em>=month:false;}
+    const em=c.exit_date?c.exit_date.slice(0,7):null;
+    return !(em&&em<month);
+  });
+}
+// Entradas e saídas do mês: movimentações + datas de início/saída dos clientes (sem duplicar)
+function getMonthFlows(month){
+  const entradas=[],saidas=[],seenE=new Set(),seenS=new Set();
+  const findClient=(mv)=>clients.find(c=>(mv.client_id&&c.id===mv.client_id)||_normName(c.company_name)===_normName(mv.name));
+  movements.forEach(mv=>{
+    if(mv.month!==month)return;
+    const c=findClient(mv);
+    const keys=[c?c.id:null,_normName(mv.name),mv.client_id].filter(Boolean);
+    if(mv.type==='entrada'&&!keys.some(k=>seenE.has(k))){
+      keys.forEach(k=>seenE.add(k));
+      entradas.push({name:mv.name,value:Number(mv.value||0)||Number(c?.monthly_value||0)});
+    }
+    if(mv.type==='saida'&&!keys.some(k=>seenS.has(k))){
+      keys.forEach(k=>seenS.add(k));
+      saidas.push({name:mv.name,value:Number(mv.value||0)||Number(c?.monthly_value||0),orphan:!c});
+    }
+  });
+  clients.forEach(c=>{
+    const keys=[c.id,_normName(c.company_name)];
+    if((c.start_date||'').slice(0,7)===month&&!keys.some(k=>seenE.has(k))){
+      keys.forEach(k=>seenE.add(k));
+      entradas.push({name:c.company_name,value:Number(c.monthly_value||0)});
+    }
+    if(c.status==='cancelado'&&_clientExitMonth(c)===month&&!keys.some(k=>seenS.has(k))){
+      keys.forEach(k=>seenS.add(k));
+      saidas.push({name:c.company_name,value:Number(c.monthly_value||0),orphan:false});
+    }
+  });
+  return{entradas,saidas};
+}
+function getNovosForMonth(m){
+  const n=getMonthFlows(m).entradas.length;
+  if(n>0)return n;
+  const h=monthlyHistory.find(x=>x.month===m);return h?Number(h.new_clients||0):0;
+}
+function getChurnsForMonth(m){
+  const n=getMonthFlows(m).saidas.length;
+  if(n>0)return n;
+  const h=monthlyHistory.find(x=>x.month===m);return h?Number(h.churns||0):0;
+}
+// Clientes do mês: valor editado manualmente > cálculo automático pelas datas
+function getClientsAuto(m){
+  const h=monthlyHistory.find(x=>x.month===m);
+  if(h&&Number(h.clients||0)>0)return{v:Number(h.clients),manual:true};
+  return{v:_activeAtStartOf(_nextMonth(m)).length,manual:false};
+}
+// Churn de faturamento: MRR perdido ÷ MRR no início do mês
+function getRevenueChurn(month){
+  const f=getMonthFlows(month);
+  const lost=f.saidas.reduce((a,x)=>a+x.value,0);
+  const orphan=f.saidas.filter(x=>x.orphan).reduce((a,x)=>a+x.value,0);
+  const mrrStart=_activeAtStartOf(month).reduce((a,c)=>a+Number(c.monthly_value||0),0)+orphan;
+  const gained=f.entradas.reduce((a,x)=>a+x.value,0);
+  return{lost,gained,mrrStart,rate:mrrStart>0?Math.min(100,lost/mrrStart*100):0};
+}
+function editHistClientes(month,val){
+  const n=Math.max(0,parseInt(val,10)||0);
+  const idx=monthlyHistory.findIndex(h=>h.month===month);
+  if(idx>=0)monthlyHistory[idx].clients=n;
+  else{monthlyHistory.push({month,revenue:0,expenses:0,clients:n,new_clients:0,churns:0});monthlyHistory.sort((a,b)=>a.month.localeCompare(b.month));}
+  saveAll();
+  renderCrescimento();
+  showToast(n>0?'Clientes do mês atualizado ✓':'Voltou para o cálculo automático');
+}
+
 function renderChurnPanel(){
   // Get all months that have movements
   const allMonths=[...new Set(movements.map(x=>x.month))].sort().slice(-6);
@@ -4048,8 +4131,9 @@ function renderChurnPanel(){
 
   // Current month churn
   const curMovs=movements.filter(x=>x.month===currentMoveMonth);
-  const churns=curMovs.filter(x=>x.type==='saida').length;
-  const entradas=curMovs.filter(x=>x.type==='entrada').length;
+  const _fl=getMonthFlows(currentMoveMonth);
+  const churns=_fl.saidas.length;
+  const entradas=_fl.entradas.length;
   // Churn rate = churns / (active at start of month) = churns / (activeCount + churns - entradas)
   const startCount=Math.max(1, activeCount + churns - entradas);
   const churnRate=Math.min(100,(churns/startCount*100));
@@ -4072,12 +4156,18 @@ function renderChurnPanel(){
   ctx.beginPath();ctx.arc(50,50,38,Math.PI*.75,end);
   ctx.strokeStyle=color;ctx.lineWidth=10;ctx.lineCap='round';ctx.stroke();
 
+  // Churn de faturamento (mês atual)
+  const revC=getRevenueChurn(currentMoveMonth);
+  const revColor=revC.rate<=5?'#16a34a':revC.rate<=15?'#d97706':'#dc2626';
+
   // Stats
   document.getElementById('churn-stats').innerHTML=[
     {l:'Clientes ativos',v:activeCount,c:'var(--text)'},
     {l:'Saíram este mês',v:churns,c:churns>0?'#dc2626':'#16a34a'},
     {l:'Entraram este mês',v:entradas,c:entradas>0?'#16a34a':'var(--text-3)'},
     {l:'Taxa de churn',v:churnRate.toFixed(1)+'%',c:color},
+    {l:'Receita perdida (MRR)',v:fmt(revC.lost),c:revC.lost>0?'#dc2626':'var(--text-3)'},
+    {l:'Churn de faturamento',v:revC.rate.toFixed(1)+'%',c:revColor},
   ].map(x=>`<div style="display:flex;justify-content:space-between;align-items:center">
     <span style="font-size:12px;color:var(--text-2)">${x.l}</span>
     <span style="font-size:13px;font-weight:700;color:${x.c}">${x.v}</span>
@@ -4086,8 +4176,10 @@ function renderChurnPanel(){
   // History table
   const histRows=allMonths.map(m=>{
     const mMovs=movements.filter(x=>x.month===m);
-    const mChurns=mMovs.filter(x=>x.type==='saida').length;
-    const mEntradas=mMovs.filter(x=>x.type==='entrada').length;
+    const _mf=getMonthFlows(m);
+    const mChurns=_mf.saidas.length;
+    const mEntradas=_mf.entradas.length;
+    const mRev=getRevenueChurn(m);
     const mStart=Math.max(1,activeCount+mChurns-mEntradas);
     const mRate=mChurns/mStart*100;
     const barW=Math.min(100,mRate*4); // scale bar
@@ -4099,6 +4191,7 @@ function renderChurnPanel(){
         <div style="height:100%;width:${barW}%;background:${barC};border-radius:3px;transition:width .6s"></div>
       </div>
       <span style="font-size:11px;font-weight:600;color:${barC};min-width:36px;text-align:right">${mRate.toFixed(1)}%</span>
+      <span title="Churn de faturamento" style="font-size:10px;font-weight:600;color:var(--text-3);min-width:62px;text-align:right">R$ ${mRev.rate.toFixed(1)}%</span>
       <span style="font-size:10px;color:var(--text-3);min-width:50px;text-align:right">${mEntradas>0?`+${mEntradas} `:''} ${mChurns>0?`-${mChurns}`:''}</span>
     </div>`;
   }).reverse();
@@ -4579,8 +4672,8 @@ function renderClients(){
       <td>${statusBadge(c.status)}</td>
       <td>
         <div style="display:flex;align-items:center;gap:6px">
-          <div class="hbar"><div class="hfill" style="width:${sc}%;background:${bc}"></div></div>
-          <span style="font-size:11px;font-weight:600;color:${bc}">${sc}</span>
+          <span style="width:11px;height:11px;border-radius:50%;background:${bc};display:inline-block;flex-shrink:0"></span>
+          <span style="font-size:11px;font-weight:600;color:${bc}">${sc>=75?'Verde':sc>=50?'Amarelo':'Vermelho'}</span>
         </div>
       </td>
       <td>${churnBadge(c.churn_risk)}</td>
@@ -5912,9 +6005,9 @@ function renderCrescimento(){
   const expData=allMonths.map(m=>getExpensesForMonth(m));
   const lucroData=allMonths.map((m,i)=>fatData[i]-expData[i]);
   const margemData=allMonths.map((m,i)=>fatData[i]>0?Math.round((lucroData[i]/fatData[i])*100):0);
-  const clientsData=allMonths.map(m=>{const h=monthlyHistory.find(x=>x.month===m);return h?h.clients:clients.filter(c=>c.status==='ativo').length});
-  const novosData=allMonths.map(m=>{const h=monthlyHistory.find(x=>x.month===m);return h?h.new_clients:0});
-  const churnsData=allMonths.map(m=>{const h=monthlyHistory.find(x=>x.month===m);return h?h.churns:0});
+  const clientsData=allMonths.map(m=>getClientsAuto(m).v);
+  const novosData=allMonths.map(m=>getNovosForMonth(m));
+  const churnsData=allMonths.map(m=>getChurnsForMonth(m));
 
   // KPIs — last month vs previous
   const lastIdx=allMonths.length-1;
@@ -6038,9 +6131,11 @@ function renderCrescimento(){
     const exp=histExp>0?histExp:realExp;
     const luc=fat-exp;
     const mar=fat>0?Math.round(luc/fat*100):0;
-    const nc=h?h.new_clients:0;
-    const ch=h?h.churns:0;
-    const cl=h?h.clients:clients.filter(c=>c.status==='ativo').length;
+    const nc=getNovosForMonth(m);
+    const ch=getChurnsForMonth(m);
+    const clAuto=getClientsAuto(m);
+    const rc=getRevenueChurn(m);
+    const rcColor=rc.rate<=5?'#16a34a':rc.rate<=15?'#d97706':'#dc2626';
     const hasHist=histRev>0||histExp>0;
     const hasReal=realRev>0||realExp>0;
     return`<tr>
@@ -6052,9 +6147,10 @@ function renderCrescimento(){
       <td style="${td}text-align:right;font-size:13px;color:#dc2626">${fmt(exp)}</td>
       <td style="${td}text-align:right;font-size:13px;font-weight:700;color:${luc>=0?'#16a34a':'#dc2626'}">${fmt(luc)}</td>
       <td style="${td}text-align:right;font-size:13px;color:${mar>=30?'#16a34a':mar>=15?'#d97706':'#dc2626'}">${mar}%</td>
-      <td style="${td}text-align:right;font-size:13px">${cl||'—'}</td>
+      <td style="${td}text-align:right;font-size:13px"><input type="number" min="0" value="${clAuto.v||''}" placeholder="—" title="${clAuto.manual?'Editado manualmente (apague para voltar ao automático)':'Calculado automaticamente — clique para editar'}" onchange="editHistClientes('${m}',this.value)" style="width:62px;text-align:right;font-size:13px;font-weight:${clAuto.manual?700:500};color:${clAuto.manual?'var(--brand)':'var(--text)'};background:transparent;border:1px solid transparent;border-radius:6px;padding:3px 6px;font-family:inherit" onfocus="this.style.borderColor='var(--brand)';this.style.background='var(--surface-2)'" onblur="this.style.borderColor='transparent';this.style.background='transparent'"/></td>
       <td style="${td}text-align:right;font-size:13px;color:#16a34a">${nc||'—'}</td>
       <td style="${td}text-align:right;font-size:13px;color:#dc2626">${ch||'—'}</td>
+      <td style="${td}text-align:right;font-size:13px;color:${rc.lost>0?rcColor:'var(--text-3)'}" title="${rc.lost>0?'Perdeu '+fmt(rc.lost)+' de '+fmt(rc.mrrStart)+' de MRR':''}">${rc.lost>0?rc.rate.toFixed(1)+'%':'—'}</td>
     </tr>`;
   }).join('');
 }
@@ -6656,10 +6752,8 @@ function renderOrganograma(){
             </div>
             <div style="display:flex;align-items:center;gap:8px">
               <span style="font-size:10px;color:var(--text-3);background:var(--surface-2);padding:1px 7px;border-radius:10px">${phaseLabels[c.project_phase]||c.project_phase||'—'}</span>
-              <div style="flex:1;height:4px;background:var(--surface-2);border-radius:2px;overflow:hidden">
-                <div style="height:100%;width:${sc}%;background:${hc};border-radius:2px;transition:width .5s"></div>
-              </div>
-              <span style="font-size:10px;font-weight:700;color:${hc}">${sc}%</span>
+              <div style="flex:1"></div>
+              <span style="width:10px;height:10px;border-radius:50%;background:${hc};display:inline-block"></span>
               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
             </div>
           </div>`;
