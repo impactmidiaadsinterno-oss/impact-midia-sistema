@@ -3628,7 +3628,7 @@ function renderAlerts(nowM, now){
   const[y,m]=nowM.split('-').map(Number);
   const todayDay=now.getDate();
   const daysInMonth=new Date(y,m,0).getDate();
-  const activeClients=clients.filter(c=>c.status==='ativo');
+  const activeClients=clients.filter(c=>c.status==='ativo'&&clientBillable(c,nowM));
 
   const overdue=[];
   const dueToday=[];
@@ -3640,6 +3640,7 @@ function renderAlerts(nowM, now){
     const isPaid=rev&&rev.status==='pago';
     if(isPaid) return;
     const diff=due-todayDay;
+    if(diff<0&&_dueBeforeStart(c,nowM,due)) return;
     if(diff<0)        overdue.push({c,due,diff});
     else if(diff===0) dueToday.push({c,due});
     else if(diff<=3)  dueSoon.push({c,due,diff});
@@ -4696,6 +4697,7 @@ function openClientModal(id){
   document.getElementById('cm-title').textContent=c?'Editar cliente':'Novo cliente';
   const fmap={company:'company_name',contact:'contact_name',whatsapp:'whatsapp',email:'email',niche:'niche',city:'city',start:'start_date',value:'monthly_value',due:'due_day',pay:'payment_method',status:'status',rel:'relationship',res:'results',churn:'churn_risk',notes:'notes'};
   Object.entries(fmap).forEach(([f,k])=>{const el=document.getElementById('cf-'+f);if(el)el.value=c?(c[k]||''):(f==='status'?'ativo':f==='rel'||f==='res'?'otimo':f==='churn'?'baixo':'')});
+  if(!c){const stEl=document.getElementById('cf-start');if(stEl)stEl.value=new Date().toISOString().slice(0,10);} // novo cliente: entrada = hoje (a cobrança começa aqui)
   const cmEl=document.getElementById('cf-contract-months');
   if(cmEl)cmEl.value=c?c.contract_months||'':'';
   const csEl=document.getElementById('cf-contract-status');
@@ -4790,6 +4792,11 @@ function saveAutoBillingInline(){
   renderCobCards();
 }
 
+function data_status_cancelado(existing){
+  const st=document.getElementById('cf-status')?.value;
+  if(st!=='cancelado')return '';
+  return existing?.exit_date||new Date().toISOString().slice(0,10);
+}
 function saveClient(){
   const company=document.getElementById('cf-company').value.trim();
   if(!company){showToast('Nome da empresa é obrigatório');return}
@@ -4804,7 +4811,7 @@ function saveClient(){
     email:document.getElementById('cf-email').value,
     niche:document.getElementById('cf-niche').value,
     city:document.getElementById('cf-city').value,
-    start_date:document.getElementById('cf-start').value,
+    start_date:document.getElementById('cf-start').value||(existing?'':new Date().toISOString().slice(0,10)),
     monthly_value:+document.getElementById('cf-value').value||0,
     due_day:+document.getElementById('cf-due').value||5,
     contract_months:+document.getElementById('cf-contract-months')?.value||0,
@@ -4832,6 +4839,7 @@ function saveClient(){
     cd_pendencias_head:existing?.cd_pendencias_head||[],cd_diario:existing?.cd_diario||{google:[],meta:[]},
     cd_criativos:existing?.cd_criativos||[],health_score:0,
     created_at:existing?.created_at||new Date().toISOString(),
+    exit_date:data_status_cancelado(existing),
   };
   data.health_score=calcHealth(data);
   if(editClientId){const i=clients.findIndex(c=>c.id===editClientId);clients[i]=data}else clients.push(data);
@@ -4856,6 +4864,31 @@ function filterCob(q){cobFilter=q;if(cobView==='cards')renderCobCards();else ren
 function filterCobStatus(v){cobStatusFilter=v;if(cobView==='cards')renderCobCards();else renderCobTable();}
 function sortCob(v){cobSort=v;if(cobView==='cards')renderCobCards();else renderCobTable();}
 
+// ══════ REGRA DE COBRANÇA: começa na data de entrada e termina quando o cliente sai ══════
+// Data em que a cobrança começa = data de entrada (ou cadastro, se não houver)
+function _billStartDate(c){
+  return (c.start_date||'').slice(0,10)||(c.created_at||'').slice(0,10)||'';
+}
+// O cliente deve aparecer/ser cobrado neste mês (AAAA-MM)?
+function clientBillable(c,month){
+  const st=_billStartDate(c).slice(0,7);
+  if(st&&month<st)return false;                       // ainda não tinha entrado
+  if(c.status==='cancelado'){
+    const em=_clientExitMonth(c);
+    if(!em)return false;                              // saiu sem data conhecida
+    if(month<em)return true;                          // meses em que ainda era cliente
+    if(month===em)return revenues.some(r=>r.client_id===c.id&&r.reference_month===month); // mês da saída: só se já tinha lançamento
+    return false;                                     // depois da saída: não cobra mais
+  }
+  return c.status==='ativo'||c.status==='pausado';
+}
+// No mês de entrada, se o vencimento é antes do dia da entrada, ainda não está atrasado
+function _dueBeforeStart(c,month,dueDay){
+  const sd=_billStartDate(c);
+  if(!sd||sd.slice(0,7)!==month)return false;
+  return `${month}-${String(dueDay).padStart(2,'0')}`<sd;
+}
+
 // Build a merged view: one row per active client, enriched with their payment for this month
 function buildCobRows(month){
   const today=new Date();
@@ -4864,7 +4897,7 @@ function buildCobRows(month){
   const daysInMonth=new Date(my,mm,0).getDate();
 
   return clients
-    .filter(c=>c.status==='ativo'||c.status==='pausado')
+    .filter(c=>clientBillable(c,month))
     .map(c=>{
       // Find payment entry for this client this month
       const rev=revenues.find(r=>r.client_id===c.id&&r.reference_month===month);
@@ -4876,7 +4909,7 @@ function buildCobRows(month){
 
       let status='sem_lancamento';
       if(rev) status=rev.status==='ignorado'?'ignorado':rev.status; // pago | pendente | atrasado | ignorado
-      else if(diffDays>0) status='atrasado'; // past due, no record
+      else if(diffDays>0) status=_dueBeforeStart(c,month,dueDay)?'pendente':'atrasado'; // past due, no record
 
       return {
         client:c,
@@ -5276,7 +5309,7 @@ function showCobDay(day, month){
   const dateLabel = new Date(my, mm-1, day).toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long',year:'numeric'});
 
   // Find clients with due_day = day and build their status for this month
-  const activeClients = clients.filter(c=>c.status==='ativo'&&+c.due_day===day);
+  const activeClients = clients.filter(c=>clientBillable(c,month)&&c.status!=='pausado'&&+c.due_day===day);
   const statusBadge={pago:'<span class="badge b-green">Pago</span>',pendente:'<span class="badge b-yellow">Pendente</span>',atrasado:'<span class="badge b-red">Atrasado</span>',sem_lancamento:'<span class="badge b-gray">Sem lançamento</span>'};
 
   const rows = activeClients.map(c=>{
@@ -5374,7 +5407,7 @@ function renderFinanceiro(){
   const totalExp=curExps.reduce((a,e)=>a+Number(e.amount),0);
   const profit=totalPaid-totalExp;
   const margin=totalPaid>0?(profit/totalPaid*100):0;
-  const activeClients=clients.filter(c=>c.status==='ativo');
+  const activeClients=clients.filter(c=>c.status!=='pausado'&&clientBillable(c,currentFinMonth));
   const clientsWithEntry=new Set(curRevs.map(r=>r.client_id));
   const missingClients=activeClients.filter(c=>c.status==='ativo'&&!clientsWithEntry.has(c.id));
   const missingTotal=missingClients.reduce((a,c)=>a+Number(c.monthly_value||0),0);
@@ -6467,8 +6500,11 @@ function confirmChurnClient(){
     clients[i]={...c, status:'cancelado', churn_risk:'alto', exit_date:today,
       notes:(c.notes?c.notes+'\n':'')+'Saída: '+reasonLabels[reason]+(notes?' — '+notes:'')
     };
+    // cobranças em aberto de meses depois da saída deixam de contar
+    revenues.forEach(r=>{if(r.client_id===churnClientId&&r.reference_month>today.slice(0,7)&&(r.status==='pendente'||r.status==='atrasado'))r.status='ignorado';});
   } else {
-    // Remove completely
+    // Remove completely (cobranças em aberto dele deixam de contar)
+    revenues.forEach(r=>{if(r.client_id===churnClientId&&(r.status==='pendente'||r.status==='atrasado'))r.status='ignorado';});
     clients=clients.filter(x=>x.id!==churnClientId);
   }
 
