@@ -1278,9 +1278,49 @@ body.is-gestor .admin-only,.body.is-sdr .admin-only{display:none!important}
 ══════════════════════════════════════════════════════════════ -->
 <div class="page" id="page-colaboradores">
   <div class="sh">
-    <div><div class="st">Colaboradores</div><div class="ss">Participação de cada gestor na carteira de clientes ativos</div></div>
+    <div><div class="st">Colaboradores</div><div class="ss">Carteira de cada gestor e fechamento do mês</div></div>
+    <div style="display:flex;align-items:center;gap:8px">
+      <button class="btn btn-secondary btn-sm" onclick="colabMonthNav(-1)">‹</button>
+      <strong id="colab-month-label" style="min-width:110px;text-align:center;font-size:13px"></strong>
+      <button class="btn btn-secondary btn-sm" onclick="colabMonthNav(1)">›</button>
+    </div>
   </div>
   <div id="colab-content"></div>
+</div>
+
+<div class="mover" id="colab-pay-modal">
+  <div class="modal" style="max-width:460px">
+    <div class="mhdr"><div class="mtitle" id="cp-title">Valores do colaborador</div><button class="mclose" onclick="closeModal('colab-pay-modal')">×</button></div>
+    <div class="fg fg1">
+      <div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em">Valores combinados (valem para todos os meses)</div>
+      <div class="fgroup"><label class="lbl">Valor fixo mensal (R$)</label><input class="inp" id="cp-fixo" type="number" step="0.01" placeholder="0,00" oninput="cpPreview()"/></div>
+      <div class="fgroup"><label class="lbl">Valor por conta atendida (R$)</label><input class="inp" id="cp-conta" type="number" step="0.01" placeholder="0,00" oninput="cpPreview()"/></div>
+      <div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em;margin-top:4px">Ajustes só deste mês</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div class="fgroup"><label class="lbl">Bônus (R$)</label><input class="inp" id="cp-bonus" type="number" step="0.01" placeholder="0,00" oninput="cpPreview()"/></div>
+        <div class="fgroup"><label class="lbl">Desconto (R$)</label><input class="inp" id="cp-desc" type="number" step="0.01" placeholder="0,00" oninput="cpPreview()"/></div>
+      </div>
+      <div class="fgroup"><label class="lbl">Observação</label><input class="inp" id="cp-obs" placeholder="Ex: bônus por meta batida"/></div>
+      <div id="cp-preview" style="background:var(--surface-2);border-radius:10px;padding:12px 14px;font-size:13px"></div>
+    </div>
+    <div class="faction">
+      <button class="btn btn-secondary" onclick="closeModal('colab-pay-modal')">Cancelar</button>
+      <button class="btn btn-primary" onclick="saveColabPay()">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<div class="mover" id="colab-send-modal">
+  <div class="modal" style="max-width:520px">
+    <div class="mhdr"><div class="mtitle" id="cs-title">Enviar fechamento</div><button class="mclose" onclick="closeModal('colab-send-modal')">×</button></div>
+    <div class="fg fg1">
+      <textarea class="inp" id="cs-text" rows="14" style="font-family:inherit;font-size:13px;line-height:1.5"></textarea>
+    </div>
+    <div class="faction">
+      <button class="btn btn-secondary" onclick="copyColabMsg()">Copiar texto</button>
+      <button class="btn btn-primary" onclick="sendColabWhats()">Abrir no WhatsApp</button>
+    </div>
+  </div>
 </div>
 
 <div class="page" id="page-crescimento">
@@ -4216,23 +4256,13 @@ function renderColaboradores(){
   const wrap=document.getElementById('colab-content');
   if(!wrap)return;
   const isAdm=currentSystemUser?.level==='admin';
+  const _ml=document.getElementById('colab-month-label');if(_ml)_ml.textContent=fullMonthName(_colabMonth());
   const ativos=clients.filter(c=>c.status==='ativo');
   const total=ativos.length;
   const totalMRR=ativos.reduce((a,c)=>a+Number(c.monthly_value||0),0);
   if(!total){wrap.innerHTML='<div class="empty"><p>Nenhum cliente ativo</p></div>';return;}
 
-  // Um gestor por nome (evita duplicar usuário repetido) e cada cliente conta uma única vez
-  const _seenNames=new Set(), _usedIds=new Set();
-  const groups=systemUsers.filter(u=>u.level==='gestor'||u.level==='admin').filter(u=>{
-    const k=_normName(u.name);if(_seenNames.has(k))return false;_seenNames.add(k);return true;
-  }).map(u=>{
-    const cl=ativos.filter(c=>!_usedIds.has(c.id)&&(clientBelongsTo(c,u)||systemUsers.some(x=>_normName(x.name)===_normName(u.name)&&clientBelongsTo(c,x))));
-    cl.forEach(c=>_usedIds.add(c.id));
-    return{u,name:u.name,role:u.role||'Gestor',color:u.color||'#0161ff',cl};
-  });
-  const used=_usedIds;
-  const sem=ativos.filter(c=>!used.has(c.id));
-  if(sem.length)groups.push({u:null,name:'Sem gestor',role:'Não atribuído',color:'#9ca3af',cl:sem});
+  const groups=_colabAssign(ativos);
   const rows=groups.filter(g=>g.cl.length||g.u?.level==='gestor').map(g=>{
     const n=g.cl.length;
     const mrr=g.cl.reduce((a,c)=>a+Number(c.monthly_value||0),0);
@@ -4287,7 +4317,158 @@ function renderColaboradores(){
     </div>`;
   }).join('');
 
-  wrap.innerHTML=top+`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px">${cards}</div>`;
+  wrap.innerHTML=top+(isAdm?_colabFechamentoHtml():'')+`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px">${cards}</div>`;
+}
+
+// ══════════════ FECHAMENTO DO MÊS (fixo + valor por conta) ══════════════
+let colabMonth='';
+function _colabMonth(){if(!colabMonth){const d=new Date();colabMonth=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;}return colabMonth;}
+function colabMonthNav(dir){
+  const[y,m]=_colabMonth().split('-').map(Number);
+  const d=new Date(y,m-1+dir,1);
+  colabMonth=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+  renderColaboradores();
+}
+// Um gestor por nome (evita usuário repetido) e cada cliente conta uma única vez
+function _colabAssign(list){
+  const seen=new Set(),used=new Set();
+  const groups=systemUsers.filter(u=>u.level==='gestor'||u.level==='admin').filter(u=>{
+    const k=_normName(u.name);if(seen.has(k))return false;seen.add(k);return true;
+  }).map(u=>{
+    const cl=list.filter(c=>!used.has(c.id)&&(clientBelongsTo(c,u)||systemUsers.some(x=>_normName(x.name)===_normName(u.name)&&clientBelongsTo(c,x))));
+    cl.forEach(c=>used.add(c.id));
+    return{u,name:u.name,role:u.role||'Gestor',color:u.color||'#0161ff',cl};
+  });
+  const sem=list.filter(c=>!used.has(c.id));
+  if(sem.length)groups.push({u:null,name:'Sem gestor',role:'Não atribuído',color:'#9ca3af',cl:sem});
+  return groups;
+}
+// Contas atendidas no mês = clientes que estavam sendo cobrados naquele mês (exceto pausados)
+function _colabMonthGroups(month){
+  return _colabAssign(clients.filter(c=>c.status!=='pausado'&&clientBillable(c,month)));
+}
+function _colabCalc(g,month){
+  const u=g.u||{};
+  const fixo=Number(u.pay_fixed)||0, pc=Number(u.pay_per_account)||0;
+  const adj=(u.pay_adjust&&u.pay_adjust[month])||{};
+  const contas=g.cl.length, variavel=contas*pc, bonus=Number(adj.bonus)||0, desc=Number(adj.desc)||0;
+  return{fixo,pc,contas,variavel,bonus,desc,obs:adj.obs||'',total:fixo+variavel+bonus-desc};
+}
+function _colabFechamentoHtml(){
+  const month=_colabMonth();
+  const lbl=document.getElementById('colab-month-label');if(lbl)lbl.textContent=fullMonthName(month);
+  const groups=_colabMonthGroups(month).filter(g=>g.u);
+  const calcs=groups.map(g=>({g,c:_colabCalc(g,month)}));
+  const totalPagar=calcs.reduce((a,x)=>a+x.c.total,0);
+  const mrr=clients.filter(c=>c.status!=='pausado'&&clientBillable(c,month)).reduce((a,c)=>a+Number(c.monthly_value||0),0);
+  const pctMrr=mrr>0?totalPagar/mrr*100:0;
+  const th='padding:9px 12px;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3);background:var(--surface-2);border-bottom:1px solid var(--border);';
+  const td='padding:11px 12px;border-bottom:1px solid var(--border);font-size:13px;';
+  const body=calcs.map(({g,c})=>{
+    const ajuste=c.bonus-c.desc;
+    const semValor=!c.fixo&&!c.pc;
+    return`<tr>
+      <td style="${td}"><div style="display:flex;align-items:center;gap:8px"><span style="width:10px;height:10px;border-radius:50%;background:${g.color}"></span><strong>${g.name}</strong></div></td>
+      <td style="${td}text-align:right">${c.contas}</td>
+      <td style="${td}text-align:right">${fmt(c.fixo)}</td>
+      <td style="${td}text-align:right">${c.pc?`${fmt(c.pc)} <span style="color:var(--text-3)">× ${c.contas} = </span>${fmt(c.variavel)}`:'—'}</td>
+      <td style="${td}text-align:right;color:${ajuste>0?'#16a34a':ajuste<0?'#dc2626':'var(--text-3)'}">${ajuste?(ajuste>0?'+':'')+fmt(ajuste):'—'}</td>
+      <td style="${td}text-align:right;font-weight:800">${semValor?'<span style="color:var(--text-3);font-weight:500">Definir valores</span>':fmt(c.total)}</td>
+      <td style="${td}text-align:right;white-space:nowrap">
+        <button class="btn btn-secondary btn-sm" onclick="openColabPay('${g.u.id}')">Valores</button>
+        <button class="btn btn-primary btn-sm" onclick="openColabSend('${g.u.id}')" ${semValor?'disabled style="opacity:.4"':''}>Enviar</button>
+      </td>
+    </tr>`;
+  }).join('');
+  return`<div class="card" style="padding:0;margin-bottom:18px;overflow:hidden">
+    <div style="padding:16px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+      <div><div style="font-size:15px;font-weight:700">Fechamento de ${fullMonthName(month)}</div>
+      <div style="font-size:12px;color:var(--text-3);margin-top:2px">Valor fixo + valor por conta atendida no mês, calculado automaticamente</div></div>
+      <div style="text-align:right"><div style="font-size:11px;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em">Total a pagar</div>
+      <div style="font-size:22px;font-weight:800;letter-spacing:-.02em">${fmt(totalPagar)}</div>
+      <div style="font-size:11px;color:var(--text-3)">${pctMrr.toFixed(1)}% do faturamento recorrente (${fmt(mrr)})</div></div>
+    </div>
+    <div style="overflow:auto"><table style="width:100%;border-collapse:collapse">
+      <thead><tr><th style="${th}text-align:left">Colaborador</th><th style="${th}text-align:right">Contas</th><th style="${th}text-align:right">Fixo</th><th style="${th}text-align:right">Por conta</th><th style="${th}text-align:right">Ajustes</th><th style="${th}text-align:right">Total</th><th style="${th}"></th></tr></thead>
+      <tbody>${body}</tbody></table></div>
+  </div>`;
+}
+
+let _cpUserId=null;
+function openColabPay(userId){
+  const u=systemUsers.find(x=>x.id===userId);if(!u)return;
+  _cpUserId=userId;
+  const month=_colabMonth();
+  const adj=(u.pay_adjust&&u.pay_adjust[month])||{};
+  document.getElementById('cp-title').textContent=`${u.name} — ${fullMonthName(month)}`;
+  document.getElementById('cp-fixo').value=u.pay_fixed||'';
+  document.getElementById('cp-conta').value=u.pay_per_account||'';
+  document.getElementById('cp-bonus').value=adj.bonus||'';
+  document.getElementById('cp-desc').value=adj.desc||'';
+  document.getElementById('cp-obs').value=adj.obs||'';
+  cpPreview();
+  openModal('colab-pay-modal');
+}
+function cpPreview(){
+  const month=_colabMonth();
+  const g=_colabMonthGroups(month).find(x=>x.u&&x.u.id===_cpUserId);
+  const contas=g?g.cl.length:0;
+  const fixo=+document.getElementById('cp-fixo').value||0, pc=+document.getElementById('cp-conta').value||0;
+  const bonus=+document.getElementById('cp-bonus').value||0, desc=+document.getElementById('cp-desc').value||0;
+  const total=fixo+contas*pc+bonus-desc;
+  document.getElementById('cp-preview').innerHTML=`<div style="color:var(--text-3);font-size:12px">${contas} conta${contas!==1?'s':''} atendida${contas!==1?'s':''} no mês</div>
+    <div style="margin-top:4px">${fmt(fixo)} + ${contas} × ${fmt(pc)} ${bonus?'+ '+fmt(bonus):''} ${desc?'− '+fmt(desc):''}</div>
+    <div style="font-size:18px;font-weight:800;margin-top:6px">Total: ${fmt(total)}</div>`;
+}
+function saveColabPay(){
+  const i=systemUsers.findIndex(x=>x.id===_cpUserId);if(i<0)return;
+  const month=_colabMonth();
+  const u={...systemUsers[i]};
+  u.pay_fixed=+document.getElementById('cp-fixo').value||0;
+  u.pay_per_account=+document.getElementById('cp-conta').value||0;
+  u.pay_adjust={...(u.pay_adjust||{}),[month]:{bonus:+document.getElementById('cp-bonus').value||0,desc:+document.getElementById('cp-desc').value||0,obs:document.getElementById('cp-obs').value.trim()}};
+  systemUsers[i]=u;
+  if(currentSystemUser?.id===u.id)currentSystemUser=u;
+  saveAll();
+  closeModal('colab-pay-modal');
+  renderColaboradores();
+  showToast('Valores salvos');
+}
+function _colabMessage(userId){
+  const month=_colabMonth();
+  const g=_colabMonthGroups(month).find(x=>x.u&&x.u.id===userId);
+  if(!g)return'';
+  const c=_colabCalc(g,month);
+  const L=[];
+  L.push(`Fechamento ${fullMonthName(month)} — Impact Mídia Ads`);
+  L.push('');
+  L.push(`Olá, ${g.name}! Segue o seu fechamento do mês:`);
+  L.push('');
+  L.push(`• Valor fixo: ${fmt(c.fixo)}`);
+  if(c.pc)L.push(`• Contas atendidas: ${c.contas} × ${fmt(c.pc)} = ${fmt(c.variavel)}`);
+  else L.push(`• Contas atendidas: ${c.contas}`);
+  if(c.bonus)L.push(`• Bônus: ${fmt(c.bonus)}`);
+  if(c.desc)L.push(`• Desconto: −${fmt(c.desc)}`);
+  if(c.obs)L.push(`• Obs.: ${c.obs}`);
+  L.push('');
+  L.push(`*Total a receber: ${fmt(c.total)}*`);
+  if(g.cl.length){L.push('');L.push('Contas do mês:');g.cl.map(x=>x.company_name).sort((a,b)=>a.localeCompare(b)).forEach(n=>L.push(`- ${n}`));}
+  return L.join('\n');
+}
+function openColabSend(userId){
+  const u=systemUsers.find(x=>x.id===userId);if(!u)return;
+  document.getElementById('cs-title').textContent=`Enviar fechamento — ${u.name}`;
+  document.getElementById('cs-text').value=_colabMessage(userId);
+  openModal('colab-send-modal');
+}
+function copyColabMsg(){
+  const t=document.getElementById('cs-text');
+  const done=()=>showToast('Texto copiado');
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t.value).then(done).catch(()=>{t.select();document.execCommand('copy');done();});
+  else{t.select();document.execCommand('copy');done();}
+}
+function sendColabWhats(){
+  window.open('https://wa.me/?text='+encodeURIComponent(document.getElementById('cs-text').value),'_blank');
 }
 
 function renderChurnPanel(){
@@ -12473,6 +12654,7 @@ function saveUser(){
   const finalPassword=pass?pass:(existing?.password||'');
   if(!finalPassword){showToast('Senha obrigatória');return}
   const data={
+    ...(existing||{}),
     id:editUserId||uid(),name,email,
     password:finalPassword,
     role:document.getElementById('uf-role').value,
