@@ -5190,7 +5190,7 @@ function saveClient(){
     cd_pendencias_head:existing?.cd_pendencias_head||[],cd_diario:existing?.cd_diario||{google:[],meta:[]},
     cd_criativos:existing?.cd_criativos||[],health_score:0,
     created_at:existing?.created_at||new Date().toISOString(),
-    perfil_tags:existing?.perfil_tags||[],perfil_obs:existing?.perfil_obs||'',
+    perfil_tags:existing?.perfil_tags||[],perfil_obs:existing?.perfil_obs||'',objetivo_projeto:existing?.objetivo_projeto||'',
     exit_date:data_status_cancelado(existing),
   };
   data.health_score=calcHealth(data);
@@ -7667,6 +7667,8 @@ function _perfilSectionHtml(c){
   const custom=tags.filter(t=>!PERFIL_TAGS.some(x=>x.t===t));
   const chips=[...PERFIL_TAGS.map(x=>x.t),...custom].map(t=>_perfilChip(t,tags.includes(t),true)).join('');
   return`<div style="margin-top:16px">
+    <div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.07em;margin-bottom:8px">🎯 Objetivo do projeto</div>
+    <textarea class="inp" id="perfil-objetivo" rows="3" placeholder="O que o cliente quer alcançar? (ex: 30 agendamentos/mês, abrir 2ª unidade, dobrar o faturamento...)" style="font-size:12px;margin-bottom:16px" onblur="saveClientObjetivo(this.value)">${_escAttr(c.objetivo_projeto||'')}</textarea>
     <div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.07em;margin-bottom:8px">🧭 Como é lidar com ele (clique para marcar)</div>
     <div style="display:flex;flex-wrap:wrap;gap:6px">${chips}</div>
     <div style="display:flex;gap:6px;margin-top:10px">
@@ -7690,6 +7692,11 @@ function addCustomPerfilTag(){
   const el=document.getElementById('perfil-custom');const v=(el?.value||'').trim();
   if(!v)return;
   _updateClientPerfil(c=>{const t=c.perfil_tags||[];if(!t.includes(v))c.perfil_tags=[...t,v];});
+}
+function saveClientObjetivo(v){
+  const i=clients.findIndex(x=>x.id===currentDetailClientId);if(i<0)return;
+  if((clients[i].objetivo_projeto||'')===v)return;
+  clients[i]={...clients[i],objetivo_projeto:v};saveAll();showToast('Objetivo salvo');
 }
 function saveClientPerfilObs(v){
   const i=clients.findIndex(x=>x.id===currentDetailClientId);if(i<0)return;
