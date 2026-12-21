@@ -4056,13 +4056,15 @@ function renderMovementPanel(){
 
   // List
   const list=document.getElementById('move-list');
+  const hidden=movements.filter(x=>x.type==='ignorado'&&x.month===currentMoveMonth).length;
+  const restoreHtml=hidden?`<div style="padding:10px 0 2px;font-size:12px;color:var(--text-3)">${hidden} automático${hidden>1?'s':''} oculto${hidden>1?'s':''} neste mês · <a href="#" onclick="restoreAutoMoves();return false" style="color:var(--brand);font-weight:600">Restaurar</a></div>`:'';
   const rows=[
     ...entradas.map(x=>({...x,type:'entrada'})),
     ...saidas.map(x=>({...x,type:'saida'})),
     ...pausas.map(x=>({name:x.name,value:x.value,notes:x.notes,id:x.id,src:'mov',type:'pausa'})),
   ];
   if(!rows.length){
-    list.innerHTML=`<div class="empty" style="padding:24px 0"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg><p>Nenhuma movimentação</p><span>Clique em "+ Registrar" para adicionar</span></div>`;
+    list.innerHTML=`<div class="empty" style="padding:24px 0"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg><p>Nenhuma movimentação</p><span>Clique em "+ Registrar" para adicionar</span></div>${restoreHtml}`;
     return;
   }
   const typeInfo={
@@ -4091,12 +4093,37 @@ function renderMovementPanel(){
         ${mv.notes?`<div class="move-meta" style="font-style:italic">${mv.notes}</div>`:''}
         ${autoNote?`<div class="move-meta" style="font-style:italic">${autoNote}</div>`:''}
       </div>
-      ${auto?`<div style="display:flex;gap:4px;flex-shrink:0"><button class="btn btn-secondary btn-sm" title="Informar origem / editar" onclick="openMoveFromClient('${mv.client_id}','${mv.type}')">${editIcon}</button></div>`:`<div style="display:flex;gap:4px;flex-shrink:0">
+      ${auto?`<div style="display:flex;gap:4px;flex-shrink:0"><button class="btn btn-secondary btn-sm" title="Informar origem / editar" onclick="openMoveFromClient('${mv.client_id}','${mv.type}')">${editIcon}</button><button class="btn btn-danger btn-sm" title="Remover da Movimentação" onclick="ignoreAutoMove('${mv.client_id}','${mv.type}')">${delIcon}</button></div>`:`<div style="display:flex;gap:4px;flex-shrink:0">
         <button class="btn btn-secondary btn-sm" onclick="openMoveModal('${mv.id}')">${editIcon}</button>
         <button class="btn btn-danger btn-sm" onclick="deleteMovement('${mv.id}')">${delIcon}</button>
       </div>`}
     </div>`;
-  }).join('');
+  }).join('')+restoreHtml;
+}
+
+// Remove uma linha automática da Movimentação (não exclui o cliente)
+function ignoreAutoMove(clientId,type){
+  const c=clients.find(x=>x.id===clientId);
+  if(!c)return;
+  deleteCallback=()=>{
+    movements.push({id:uid(),type:'ignorado',ignored_type:type,client_id:clientId,name:c.company_name,month:currentMoveMonth,created_at:new Date().toISOString()});
+    saveAll();
+    renderMovementPanel();
+    renderChurnPanel();
+    if(document.getElementById('page-crescimento')?.classList.contains('active'))renderCrescimento();
+    closeModal('confirm-modal');
+    showToast('Removido da Movimentação');
+  };
+  document.getElementById('confirm-text').textContent=`Remover ${type==='entrada'?'a entrada':'a saída'} automática de "${c.company_name}" da Movimentação? O cliente não será excluído.`;
+  openModal('confirm-modal');
+}
+function restoreAutoMoves(){
+  movements=movements.filter(x=>!(x.type==='ignorado'&&x.month===currentMoveMonth));
+  saveAll();
+  renderMovementPanel();
+  renderChurnPanel();
+  if(document.getElementById('page-crescimento')?.classList.contains('active'))renderCrescimento();
+  showToast('Automáticos restaurados');
 }
 
 // ══════════════ FLUXO MENSAL DE CLIENTES (automático) ══════════════
@@ -4134,13 +4161,15 @@ function getMonthFlows(month){
       saidas.push({name:mv.name,value:Number(mv.value||0)||Number(c?.monthly_value||0),orphan:!c,src:'mov',id:mv.id,reason:mv.reason,notes:mv.notes});
     }
   });
+  const _ign=movements.filter(x=>x.type==='ignorado'&&x.month===month);
+  const _isIgn=(c,t)=>_ign.some(x=>x.ignored_type===t&&(x.client_id===c.id||_normName(x.name)===_normName(c.company_name)));
   clients.forEach(c=>{
     const keys=[c.id,_normName(c.company_name)];
-    if((c.start_date||'').slice(0,7)===month&&!keys.some(k=>seenE.has(k))){
+    if((c.start_date||'').slice(0,7)===month&&!_isIgn(c,'entrada')&&!keys.some(k=>seenE.has(k))){
       keys.forEach(k=>seenE.add(k));
       entradas.push({name:c.company_name,value:Number(c.monthly_value||0),src:'auto',client_id:c.id,origin:c.origin||''});
     }
-    if(c.status==='cancelado'&&_clientExitMonth(c)===month&&!keys.some(k=>seenS.has(k))){
+    if(c.status==='cancelado'&&_clientExitMonth(c)===month&&!_isIgn(c,'saida')&&!keys.some(k=>seenS.has(k))){
       keys.forEach(k=>seenS.add(k));
       saidas.push({name:c.company_name,value:Number(c.monthly_value||0),orphan:false,src:'auto',client_id:c.id});
     }
