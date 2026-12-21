@@ -1334,6 +1334,22 @@ body.is-gestor .admin-only,.body.is-sdr .admin-only{display:none!important}
   <!-- KPI CARDS -->
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px;margin-bottom:24px" id="cres-kpis"></div>
 
+  <!-- CRESCIMENTO % MÊS A MÊS -->
+  <div class="card cp" style="margin-bottom:16px">
+    <div style="font-size:13px;font-weight:700;margin-bottom:4px">📈 Quanto crescemos em cada mês</div>
+    <div style="font-size:11px;color:var(--text-3);margin-bottom:14px">Variação % de cada mês em relação ao mês anterior</div>
+    <div style="height:170px;margin-bottom:14px"><canvas id="chart-growth"></canvas></div>
+    <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px" id="cres-growth-table"></table></div>
+  </div>
+
+  <!-- COMPARAR PERÍODOS -->
+  <div class="card cp" style="margin-bottom:24px">
+    <div style="font-size:13px;font-weight:700;margin-bottom:4px">⚖️ Comparar períodos</div>
+    <div style="font-size:11px;color:var(--text-3);margin-bottom:14px">Escolha dois períodos (pode ser um mês só contra outro mês) e veja a diferença</div>
+    <div id="cres-cmp-controls" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:14px"></div>
+    <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px" id="cres-cmp-table"></table></div>
+  </div>
+
   <!-- CHARTS ROW 1 -->
   <div style="display:grid;grid-template-columns:2fr 1fr;gap:16px;margin-bottom:16px">
     <div class="card cp">
@@ -6370,6 +6386,64 @@ function getAllMonths(){
   const all=[...new Set([...histMonths,...revMonths])].sort();
   return all;
 }
+// ══════════════ CRESCIMENTO %: mês a mês + comparar períodos ══════════════
+let cresCmp=null;
+function _pctVar(cur,prev){return prev>0?(cur-prev)/prev*100:null;}
+function _pctHtml(v){
+  if(v===null||v===undefined||!isFinite(v))return'<span style="color:var(--text-3)">—</span>';
+  const up=v>=0;
+  return`<span style="color:${up?'#16a34a':'#dc2626'};font-weight:700">${up?'▲':'▼'} ${Math.abs(v).toFixed(1).replace('.',',')}%</span>`;
+}
+function renderCresGrowth(allMonths,fatData,lucroData,clientsData,expData,novosData,churnsData,mkChart,cd){
+  // 1) % mês a mês
+  const gFat=allMonths.map((m,i)=>i?_pctVar(fatData[i],fatData[i-1]):null);
+  const gLuc=allMonths.map((m,i)=>i?_pctVar(lucroData[i],lucroData[i-1]):null);
+  const gCli=allMonths.map((m,i)=>i?_pctVar(clientsData[i],clientsData[i-1]):null);
+  mkChart('chart-growth',{type:'bar',data:{labels:allMonths.map(m=>monthName(m)),datasets:[
+    {label:'Faturamento %',data:gFat.map(v=>v===null?0:+v.toFixed(1)),backgroundColor:gFat.map(v=>(v||0)>=0?'rgba(22,163,74,.75)':'rgba(220,38,38,.7)'),borderRadius:4,borderSkipped:false}
+  ]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>c.raw+'%'}}},scales:{x:{grid:{display:false},ticks:{color:cd.text,font:{size:10}}},y:{grid:{color:cd.grid},ticks:{color:cd.text,font:{size:10},callback:v=>v+'%'}}}}});
+  const td='padding:8px 12px;border-bottom:1px solid var(--border);text-align:right;white-space:nowrap;';
+  const th='padding:8px 12px;border-bottom:1px solid var(--border);text-align:right;font-size:10px;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em;';
+  const rows=[...allMonths].map((m,i)=>i).reverse().map(i=>`<tr>
+    <td style="${td}text-align:left;font-weight:600">${fullMonthName(allMonths[i])}</td>
+    <td style="${td}">${fmt(fatData[i])}</td><td style="${td}">${_pctHtml(gFat[i])}</td>
+    <td style="${td}">${fmt(lucroData[i])}</td><td style="${td}">${_pctHtml(gLuc[i])}</td>
+    <td style="${td}">${clientsData[i]}</td><td style="${td}">${_pctHtml(gCli[i])}</td></tr>`).join('');
+  const t=document.getElementById('cres-growth-table');
+  if(t)t.innerHTML=`<thead><tr><th style="${th}text-align:left">Mês</th><th style="${th}">Faturamento</th><th style="${th}">Cresc.</th><th style="${th}">Lucro</th><th style="${th}">Cresc.</th><th style="${th}">Clientes</th><th style="${th}">Cresc.</th></tr></thead><tbody>${rows}</tbody>`;
+
+  // 2) comparar períodos
+  const n=allMonths.length,last=allMonths[n-1];
+  if(!cresCmp||!allMonths.includes(cresCmp.aS)||!allMonths.includes(cresCmp.bE)){
+    const len=Math.min(3,Math.floor(n/2)||1);
+    cresCmp={bS:allMonths[Math.max(0,n-len)],bE:last,aS:allMonths[Math.max(0,n-2*len)],aE:allMonths[Math.max(0,n-len-1)]};
+  }
+  const sel=(k)=>`<select class="inp" style="font-size:12px;padding:6px 8px" onchange="cresCmp.${k}=this.value;renderCrescimento()">${allMonths.map(m=>`<option value="${m}"${cresCmp[k]===m?' selected':''}>${fullMonthName(m)}</option>`).join('')}</select>`;
+  const box=(t2,a,b,c)=>`<div style="padding:10px 12px;background:var(--surface-2);border-radius:var(--radius-md)"><div style="font-size:11px;font-weight:700;color:${c};margin-bottom:8px">${t2}</div><div style="display:flex;gap:8px;align-items:center"><span style="font-size:11px;color:var(--text-3)">de</span>${sel(a)}<span style="font-size:11px;color:var(--text-3)">até</span>${sel(b)}</div></div>`;
+  const ctl=document.getElementById('cres-cmp-controls');
+  if(ctl)ctl.innerHTML=box('PERÍODO A (base)','aS','aE','#6b7280')+box('PERÍODO B (comparado)','bS','bE','var(--brand)');
+  const calc=(s0,e0)=>{
+    const lo=s0<=e0?s0:e0,hi=s0<=e0?e0:s0;
+    const idx=allMonths.map((m,i)=>i).filter(i=>allMonths[i]>=lo&&allMonths[i]<=hi);
+    const k=idx.length||1,sum=a=>idx.reduce((x,i)=>x+(a[i]||0),0);
+    const fat=sum(fatData),desp=sum(expData),luc=sum(lucroData);
+    return{k:idx.length,fat,media:fat/k,desp,luc,mar:fat>0?luc/fat*100:0,cli:idx.length?clientsData[idx[idx.length-1]]:0,novos:sum(novosData),churns:sum(churnsData)};
+  };
+  const A=calc(cresCmp.aS,cresCmp.aE),B=calc(cresCmp.bS,cresCmp.bE);
+  const lines=[
+    ['Meses no período',A.k,B.k,null],
+    ['Faturamento total',fmt(A.fat),fmt(B.fat),_pctVar(B.fat,A.fat)],
+    ['Faturamento médio/mês',fmt(A.media),fmt(B.media),_pctVar(B.media,A.media)],
+    ['Despesas',fmt(A.desp),fmt(B.desp),_pctVar(B.desp,A.desp)],
+    ['Lucro líquido',fmt(A.luc),fmt(B.luc),A.luc>0?_pctVar(B.luc,A.luc):null],
+    ['Margem de lucro',A.mar.toFixed(1).replace('.',',')+'%',B.mar.toFixed(1).replace('.',',')+'%',null,(B.mar-A.mar)],
+    ['Clientes (fim do período)',A.cli,B.cli,_pctVar(B.cli,A.cli)],
+    ['Novos clientes',A.novos,B.novos,null],
+    ['Churns',A.churns,B.churns,null],
+  ];
+  const tc=document.getElementById('cres-cmp-table');
+  if(tc)tc.innerHTML=`<thead><tr><th style="${th}text-align:left">Indicador</th><th style="${th}">Período A</th><th style="${th}">Período B</th><th style="${th}">Variação</th></tr></thead><tbody>${lines.map(l=>`<tr><td style="${td}text-align:left;font-weight:600">${l[0]}</td><td style="${td}">${l[1]}</td><td style="${td}">${l[2]}</td><td style="${td}">${l[4]!==undefined?`<span style="color:${l[4]>=0?'#16a34a':'#dc2626'};font-weight:700">${l[4]>=0?'▲':'▼'} ${Math.abs(l[4]).toFixed(1).replace('.',',')} p.p.</span>`:_pctHtml(l[3])}</td></tr>`).join('')}</tbody>`;
+}
 function renderCrescimento(){
   const allMonths=getAllMonths();
   const cd=cdOpts();
@@ -6412,6 +6486,8 @@ function renderCrescimento(){
     {l:'Despesas (últ. mês)',v:fmt(lastMonthDesp),s:'Fixas + variáveis',sc:''},
     {l:'Clientes ativos',v:lastClients,s:`${novosData[lastIdx]||0} novos · ${churnsData[lastIdx]||0} churns`,sc:''},
   ].map(m=>`<div class="mc"><div class="mc-label">${m.l}</div><div class="mc-value" style="font-size:20px">${m.v}</div><div class="mc-sub ${m.sc}">${m.s}</div></div>`).join('');
+
+  renderCresGrowth(allMonths,fatData,lucroData,clientsData,expData,novosData,churnsData,mkChart,cd);
 
   // Fat breakdown card
   const nowMonth=allMonths[lastIdx];
