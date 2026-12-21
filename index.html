@@ -582,6 +582,9 @@ body.is-gestor .admin-only,.body.is-sdr .admin-only{display:none!important}
       <button class="nav-item admin-only" id="nav-crescimento" onclick="nav('crescimento',this)">
         <svg viewBox="0 0 24 24"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>Crescimento
       </button>
+      <button class="nav-item admin-only" id="nav-colaboradores" onclick="nav('colaboradores',this)">
+        <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Colaboradores
+      </button>
       <button class="nav-item admin-only" id="nav-vendas-pontuais" onclick="nav('vendas-pontuais',this)">
         <svg viewBox="0 0 24 24"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>Vendas Pontuais
       </button>
@@ -1273,6 +1276,13 @@ body.is-gestor .admin-only,.body.is-sdr .admin-only{display:none!important}
 <!-- ══════════════════════════════════════════════════════════════
      CRESCIMENTO
 ══════════════════════════════════════════════════════════════ -->
+<div class="page" id="page-colaboradores">
+  <div class="sh">
+    <div><div class="st">Colaboradores</div><div class="ss">Participação de cada gestor na carteira de clientes ativos</div></div>
+  </div>
+  <div id="colab-content"></div>
+</div>
+
 <div class="page" id="page-crescimento">
   <div class="sh">
     <div><div class="st">Crescimento</div><div class="ss">Dashboard financeiro da agência</div></div>
@@ -3274,7 +3284,7 @@ function nav(p,el){
   const pg=document.getElementById('page-'+p);if(pg){pg.classList.add('active');pg.scrollTop=0;pg.scrollIntoView({block:'start'});}
   document.querySelectorAll('.nav-item').forEach(x=>x.classList.remove('active'));
   if(el)el.classList.add('active');
-  const titles={dashboard:'Dashboard',clientes:'Clientes','gestor-dashboard':'Minha carteira','cliente-detalhe':'Detalhe do cliente',usuarios:'Usuários',cobrancas:'Cobranças',financeiro:'Financeiro',metas:'Metas',reunioes:'Reuniões',crescimento:'Crescimento','vendas-pontuais':'Vendas Pontuais',configuracoes:'Configurações',crm:'CRM — Gestão de Leads','google-ads':'Google Ads — Resultados','farol-admin':'🚦 Farol & CS'};
+  const titles={dashboard:'Dashboard',clientes:'Clientes','gestor-dashboard':'Minha carteira','cliente-detalhe':'Detalhe do cliente',usuarios:'Usuários',colaboradores:'Colaboradores',cobrancas:'Cobranças',financeiro:'Financeiro',metas:'Metas',reunioes:'Reuniões',crescimento:'Crescimento','vendas-pontuais':'Vendas Pontuais',configuracoes:'Configurações',crm:'CRM — Gestão de Leads','google-ads':'Google Ads — Resultados','farol-admin':'🚦 Farol & CS'};
   document.getElementById('page-title').textContent=titles[p]||p;
   if(p==='dashboard')renderDashboard();
   if(p==='clientes')renderClients();
@@ -3285,6 +3295,7 @@ function nav(p,el){
   if(p==='metas')renderGoals();
   if(p==='reunioes')renderReunioes();
   if(p==='crescimento')renderCrescimento();
+  if(p==='colaboradores')renderColaboradores();
   if(p==='vendas-pontuais')renderVendasPontuais();
   if(p==='configuracoes'){document.getElementById('cfg-monthly-goal').value=settings.monthlyGoal||50000;document.getElementById('cfg-annual-goal').value=settings.annualGoal||100000;renderBackupInfo();renderLembretes();}
   if(p==='crm')renderCrm();
@@ -3990,10 +4001,10 @@ function deleteMovement(id){
 
 function renderMovementPanel(){
   document.getElementById('move-month-label').textContent=monthName(currentMoveMonth);
-  const mMovs=movements.filter(x=>x.month===currentMoveMonth);
-  const entradas=mMovs.filter(x=>x.type==='entrada');
-  const saidas=mMovs.filter(x=>x.type==='saida');
-  const pausas=mMovs.filter(x=>x.type==='pausa');
+  // Mesma fonte do bloco "Taxa de churn" e da tabela do Crescimento
+  const fl=getMonthFlows(currentMoveMonth);
+  const pausas=movements.filter(x=>x.month===currentMoveMonth&&x.type==='pausa');
+  const entradas=fl.entradas, saidas=fl.saidas;
 
   // Quick stats
   document.getElementById('move-quick-stats').innerHTML=[
@@ -4008,7 +4019,12 @@ function renderMovementPanel(){
 
   // List
   const list=document.getElementById('move-list');
-  if(!mMovs.length){
+  const rows=[
+    ...entradas.map(x=>({...x,type:'entrada'})),
+    ...saidas.map(x=>({...x,type:'saida'})),
+    ...pausas.map(x=>({name:x.name,value:x.value,notes:x.notes,id:x.id,src:'mov',type:'pausa'})),
+  ];
+  if(!rows.length){
     list.innerHTML=`<div class="empty" style="padding:24px 0"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg><p>Nenhuma movimentação</p><span>Clique em "+ Registrar" para adicionar</span></div>`;
     return;
   }
@@ -4018,8 +4034,12 @@ function renderMovementPanel(){
     pausa:{dot:'#d97706',label:'Pausa',badge:'b-yellow'},
   };
   const reasonLabels={preco:'Preço/Budget',resultado:'Resultado',concorrente:'Concorrente',encerrou:'Encerrou negócio',pausou:'Pausa temp.',contrato:'Fim contrato',outro:'Outro'};
-  list.innerHTML=mMovs.map(mv=>{
+  const editIcon='<svg viewBox="0 0 24 24" width="11" height="11" stroke="currentColor" fill="none" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>';
+  const delIcon='<svg viewBox="0 0 24 24" width="11" height="11" stroke="currentColor" fill="none" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg>';
+  list.innerHTML=rows.map(mv=>{
     const ti=typeInfo[mv.type]||{dot:'#9ca3af',label:mv.type,badge:'b-gray'};
+    const auto=mv.src==='auto';
+    const autoNote=auto?(mv.type==='entrada'?'Pela data de entrada do cliente':'Pela data de saída do cliente'):'';
     return`<div class="move-row">
       <div class="move-dot" style="background:${ti.dot}"></div>
       <div style="flex:1;min-width:0">
@@ -4027,20 +4047,22 @@ function renderMovementPanel(){
           <span class="move-label">${mv.name}</span>
           <span class="badge ${ti.badge}" style="font-size:10px">${ti.label}</span>
           ${mv.type==='saida'&&mv.reason?`<span class="badge b-gray" style="font-size:10px">${reasonLabels[mv.reason]||mv.reason}</span>`:''}
+          ${auto?'<span class="badge b-gray" style="font-size:10px">Automático</span>':''}
         </div>
         ${mv.value?`<div class="move-meta">${fmt(mv.value)}/mês</div>`:''}
         ${mv.notes?`<div class="move-meta" style="font-style:italic">${mv.notes}</div>`:''}
+        ${autoNote?`<div class="move-meta" style="font-style:italic">${autoNote}</div>`:''}
       </div>
-      <div style="display:flex;gap:4px;flex-shrink:0">
-        <button class="btn btn-secondary btn-sm" onclick="openMoveModal('${mv.id}')"><svg viewBox="0 0 24 24" width="11" height="11" stroke="currentColor" fill="none" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
-        <button class="btn btn-danger btn-sm" onclick="deleteMovement('${mv.id}')"><svg viewBox="0 0 24 24" width="11" height="11" stroke="currentColor" fill="none" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg></button>
-      </div>
+      ${auto?'':`<div style="display:flex;gap:4px;flex-shrink:0">
+        <button class="btn btn-secondary btn-sm" onclick="openMoveModal('${mv.id}')">${editIcon}</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteMovement('${mv.id}')">${delIcon}</button>
+      </div>`}
     </div>`;
   }).join('');
 }
 
 // ══════════════ FLUXO MENSAL DE CLIENTES (automático) ══════════════
-function _normName(x){return (x||'').toString().trim().toLowerCase();}
+function _normName(x){return (x||'').toString().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim().toLowerCase();}
 function _nextMonth(m){const[y,mo]=m.split('-').map(Number);const d=new Date(y,mo,1);return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;}
 function _clientExitMonth(c){
   if(c.exit_date)return c.exit_date.slice(0,7);
@@ -4067,22 +4089,22 @@ function getMonthFlows(month){
     const keys=[c?c.id:null,_normName(mv.name),mv.client_id].filter(Boolean);
     if(mv.type==='entrada'&&!keys.some(k=>seenE.has(k))){
       keys.forEach(k=>seenE.add(k));
-      entradas.push({name:mv.name,value:Number(mv.value||0)||Number(c?.monthly_value||0)});
+      entradas.push({name:mv.name,value:Number(mv.value||0)||Number(c?.monthly_value||0),src:'mov',id:mv.id,notes:mv.notes});
     }
     if(mv.type==='saida'&&!keys.some(k=>seenS.has(k))){
       keys.forEach(k=>seenS.add(k));
-      saidas.push({name:mv.name,value:Number(mv.value||0)||Number(c?.monthly_value||0),orphan:!c});
+      saidas.push({name:mv.name,value:Number(mv.value||0)||Number(c?.monthly_value||0),orphan:!c,src:'mov',id:mv.id,reason:mv.reason,notes:mv.notes});
     }
   });
   clients.forEach(c=>{
     const keys=[c.id,_normName(c.company_name)];
     if((c.start_date||'').slice(0,7)===month&&!keys.some(k=>seenE.has(k))){
       keys.forEach(k=>seenE.add(k));
-      entradas.push({name:c.company_name,value:Number(c.monthly_value||0)});
+      entradas.push({name:c.company_name,value:Number(c.monthly_value||0),src:'auto'});
     }
     if(c.status==='cancelado'&&_clientExitMonth(c)===month&&!keys.some(k=>seenS.has(k))){
       keys.forEach(k=>seenS.add(k));
-      saidas.push({name:c.company_name,value:Number(c.monthly_value||0),orphan:false});
+      saidas.push({name:c.company_name,value:Number(c.monthly_value||0),orphan:false,src:'auto'});
     }
   });
   return{entradas,saidas};
@@ -4120,6 +4142,77 @@ function editHistClientes(month,val){
   saveAll();
   renderCrescimento();
   showToast(n>0?'Clientes do mês atualizado ✓':'Voltou para o cálculo automático');
+}
+
+// ══════════════ COLABORADORES: % da carteira por gestor ══════════════
+function renderColaboradores(){
+  const wrap=document.getElementById('colab-content');
+  if(!wrap)return;
+  const isAdm=currentSystemUser?.level==='admin';
+  const ativos=clients.filter(c=>c.status==='ativo');
+  const total=ativos.length;
+  const totalMRR=ativos.reduce((a,c)=>a+Number(c.monthly_value||0),0);
+  if(!total){wrap.innerHTML='<div class="empty"><p>Nenhum cliente ativo</p></div>';return;}
+
+  const groups=systemUsers.filter(u=>u.level==='gestor'||u.level==='admin').map(u=>({u,name:u.name,role:u.role||'Gestor',color:u.color||'#0161ff',cl:ativos.filter(c=>clientBelongsTo(c,u))}));
+  const used=new Set(groups.flatMap(g=>g.cl.map(c=>c.id)));
+  const sem=ativos.filter(c=>!used.has(c.id));
+  if(sem.length)groups.push({u:null,name:'Sem gestor',role:'Não atribuído',color:'#9ca3af',cl:sem});
+  const rows=groups.filter(g=>g.cl.length||g.u?.level==='gestor').map(g=>{
+    const n=g.cl.length;
+    const mrr=g.cl.reduce((a,c)=>a+Number(c.monthly_value||0),0);
+    return{...g,n,pct:n/total*100,mrr,mrrPct:totalMRR>0?mrr/totalMRR*100:0,
+      verde:g.cl.filter(c=>c.churn_risk==='baixo').length,
+      amarelo:g.cl.filter(c=>c.churn_risk==='medio').length,
+      vermelho:g.cl.filter(c=>c.churn_risk==='alto').length};
+  }).sort((a,b)=>b.n-a.n);
+
+  // Rosca (conic-gradient) + legenda
+  let acc=0;
+  const stops=rows.filter(r=>r.n>0).map(r=>{const a=acc;acc+=r.pct;return`${r.color} ${a.toFixed(2)}% ${acc.toFixed(2)}%`;}).join(',');
+  const legend=rows.filter(r=>r.n>0).map(r=>`<div style="display:flex;align-items:center;gap:8px;font-size:13px">
+      <span style="width:10px;height:10px;border-radius:3px;background:${r.color};flex-shrink:0"></span>
+      <span style="flex:1;color:var(--text)">${r.name}</span>
+      <span style="color:var(--text-3)">${r.n} cliente${r.n!==1?'s':''}</span>
+      <strong style="min-width:48px;text-align:right">${r.pct.toFixed(0)}%</strong>
+    </div>`).join('');
+  const stackBar=rows.filter(r=>r.n>0).map(r=>`<div title="${r.name}: ${r.pct.toFixed(1)}%" style="width:${r.pct}%;background:${r.color};height:100%"></div>`).join('');
+
+  const top=`<div class="card" style="padding:22px 24px;margin-bottom:18px">
+    <div style="display:flex;gap:32px;align-items:center;flex-wrap:wrap">
+      <div style="position:relative;width:150px;height:150px;border-radius:50%;background:conic-gradient(${stops});flex-shrink:0">
+        <div style="position:absolute;inset:26px;border-radius:50%;background:var(--surface);display:flex;flex-direction:column;align-items:center;justify-content:center">
+          <div style="font-size:28px;font-weight:800;letter-spacing:-.02em">${total}</div>
+          <div style="font-size:10px;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em">ativos</div>
+        </div>
+      </div>
+      <div style="flex:1;min-width:260px;display:flex;flex-direction:column;gap:10px">${legend}</div>
+    </div>
+    <div style="display:flex;height:12px;border-radius:6px;overflow:hidden;margin-top:20px;background:var(--surface-2)">${stackBar}</div>
+  </div>`;
+
+  const cards=rows.map(r=>{
+    const ini=r.name.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
+    const nomes=r.cl.map(c=>c.company_name).sort((a,b)=>a.localeCompare(b));
+    const nomesHtml=nomes.length?nomes.map(n=>`<div style="padding:3px 0;border-bottom:1px solid var(--border);font-size:12px;color:var(--text-2)">${n}</div>`).join(''):'<div style="font-size:12px;color:var(--text-3)">Nenhum cliente</div>';
+    const money=isAdm?`<div style="font-size:12px;color:var(--text-3);margin-top:10px">${fmt(r.mrr)}/mês · <strong style="color:var(--text)">${r.mrrPct.toFixed(0)}%</strong> do faturamento</div>`:'';
+    return`<div class="card" style="padding:18px 20px">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
+        <div style="width:40px;height:40px;border-radius:50%;background:${r.color};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0">${ini}</div>
+        <div style="flex:1;min-width:0"><div style="font-size:15px;font-weight:700">${r.name}</div><div style="font-size:11px;color:var(--text-3)">${r.role}</div></div>
+        <div style="text-align:right"><div style="font-size:26px;font-weight:800;letter-spacing:-.02em;color:${r.color};line-height:1">${r.pct.toFixed(0)}%</div><div style="font-size:10px;color:var(--text-3);margin-top:2px">da carteira</div></div>
+      </div>
+      <div style="height:10px;border-radius:5px;background:var(--surface-2);overflow:hidden"><div style="height:100%;width:${r.pct}%;background:${r.color};border-radius:5px"></div></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:13px">
+        <span><strong>${r.n}</strong> cliente${r.n!==1?'s':''}</span>
+        <span style="display:flex;gap:10px"><span title="Saudáveis">🟢 ${r.verde}</span><span title="Atenção">🟡 ${r.amarelo}</span><span title="Em risco">🔴 ${r.vermelho}</span></span>
+      </div>
+      ${money}
+      <details style="margin-top:12px"><summary style="cursor:pointer;font-size:12px;color:var(--brand);font-weight:600">Ver clientes</summary><div style="margin-top:8px;max-height:220px;overflow:auto">${nomesHtml}</div></details>
+    </div>`;
+  }).join('');
+
+  wrap.innerHTML=top+`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px">${cards}</div>`;
 }
 
 function renderChurnPanel(){
