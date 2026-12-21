@@ -1805,6 +1805,10 @@ ALTER TABLE revenue_entries ENABLE ROW LEVEL SECURITY;</div>
         <label class="lbl">Valor mensal (R$)</label>
         <input class="inp" id="mv-value" type="number" placeholder="0"/>
       </div>
+      <div class="fgroup" id="mv-origin-group">
+        <label class="lbl">Origem do cliente</label>
+        <select class="inp" id="mv-origin"></select>
+      </div>
       <div class="fgroup" id="mv-reason-group" style="display:none">
         <label class="lbl">Motivo da saída</label>
         <select class="inp" id="mv-reason">
@@ -1865,6 +1869,7 @@ ALTER TABLE revenue_entries ENABLE ROW LEVEL SECURITY;</div>
       <div class="fgroup"><label class="lbl">Nicho</label><input class="inp" id="cf-niche" placeholder="E-commerce, Saúde..."/></div>
       <div class="fgroup"><label class="lbl">Cidade / Estado</label><input class="inp" id="cf-city" placeholder="São Paulo / SP"/></div>
       <div class="fgroup"><label class="lbl">Data de entrada</label><input class="inp" id="cf-start" type="date"/></div>
+      <div class="fgroup"><label class="lbl">Origem do cliente</label><select class="inp" id="cf-origin"></select></div>
       <div class="fgroup"><label class="lbl">Fim do contrato</label><input class="inp" id="cf-end" type="date" placeholder="Opcional"/></div>
       <div class="fgroup"><label class="lbl">Duração do contrato</label><select class="inp" id="cf-duration" onchange="calcContractEnd()"><option value="">Personalizado</option><option value="3">3 meses</option><option value="6">6 meses</option><option value="12">12 meses</option><option value="24">24 meses</option></select></div>
       <div class="fgroup"><label class="lbl">Valor mensal (R$)</label><input class="inp" id="cf-value" type="number"/></div>
@@ -3945,44 +3950,76 @@ function changeMoveMonth(d){
   renderChurnPanel();
 }
 
-function openMoveModal(id){
+const ORIGENS=[
+  ['','Não informada'],['trafego','Tráfego pago'],['indicacao','Indicação'],['instagram','Instagram / Redes sociais'],
+  ['google','Google / Site'],['prospeccao','Prospecção ativa (SDR)'],['evento','Evento / Networking'],['retorno','Cliente antigo (retorno)'],['outro','Outro']
+];
+const _origemLabel=v=>(ORIGENS.find(o=>o[0]===v)||[])[1]||'';
+function _fillOrigin(selId,val){
+  const el=document.getElementById(selId);
+  if(el)el.innerHTML=ORIGENS.map(o=>`<option value="${o[0]}" ${o[0]===(val||'')?'selected':''}>${o[1]}</option>`).join('');
+}
+let pendingMovePrefill=null;
+
+// prefill: usado quando a linha vem automática do cadastro do cliente
+function openMoveModal(id,prefill){
   editMovementId=id||null;
-  const mv=id?movements.find(x=>x.id===id):null;
-  document.getElementById('move-modal-title').textContent=mv?'Editar movimentação':'Registrar movimentação';
+  pendingMovePrefill=prefill||null;
+  const mv=id?movements.find(x=>x.id===id):(prefill||null);
+  document.getElementById('move-modal-title').textContent=id?'Editar movimentação':(prefill?'Editar entrada do cliente':'Registrar movimentação');
   document.getElementById('mv-type').value=mv?mv.type:'entrada';
   document.getElementById('mv-name').value=mv?mv.name:'';
   document.getElementById('mv-month').value=mv?mv.month:currentMoveMonth;
   document.getElementById('mv-value').value=mv?mv.value||'':'';
   document.getElementById('mv-reason').value=mv?mv.reason||'preco':'preco';
   document.getElementById('mv-notes').value=mv?mv.notes||'':'';
+  _fillOrigin('mv-origin',mv?mv.origin:'');
   onMoveTypeChange(document.getElementById('mv-type').value);
   openModal('move-modal');
+}
+// Linha automática (vinda do cadastro do cliente) -> abre para editar/ informar origem
+function openMoveFromClient(clientId,type){
+  const c=clients.find(x=>x.id===clientId);
+  if(!c)return;
+  const month=type==='saida'?(_clientExitMonth(c)||currentMoveMonth):((_billStartDate(c)||'').slice(0,7)||currentMoveMonth);
+  openMoveModal(null,{type,name:c.company_name,month,value:c.monthly_value||0,origin:c.origin||'',client_id:c.id,reason:'outro',notes:''});
 }
 
 function onMoveTypeChange(type){
   document.getElementById('mv-reason-group').style.display=(type==='saida'||type==='pausa')?'flex':'none';
   document.getElementById('mv-value-group').style.display=type==='saida'?'none':'flex';
+  const og=document.getElementById('mv-origin-group');if(og)og.style.display=type==='entrada'?'flex':'none';
 }
 
 function saveMovement(){
   const name=document.getElementById('mv-name').value.trim();
   if(!name){showToast('Informe o nome do cliente');return;}
+  const prev=editMovementId?movements.find(x=>x.id===editMovementId):null;
+  const type=document.getElementById('mv-type').value;
+  const clientId=prev?.client_id||pendingMovePrefill?.client_id||clients.find(c=>_normName(c.company_name)===_normName(name))?.id||undefined;
   const data={
+    ...(prev||{}),
     id:editMovementId||uid(),
-    type:document.getElementById('mv-type').value,
+    type,
     name,
     month:document.getElementById('mv-month').value||currentMoveMonth,
     value:+document.getElementById('mv-value').value||0,
     reason:document.getElementById('mv-reason').value,
     notes:document.getElementById('mv-notes').value,
-    created_at:new Date().toISOString(),
+    origin:type==='entrada'?document.getElementById('mv-origin').value:'',
+    created_at:prev?.created_at||new Date().toISOString(),
   };
+  if(clientId)data.client_id=clientId;
   if(editMovementId){const i=movements.findIndex(x=>x.id===editMovementId);movements[i]=data;}
   else movements.push(data);
+  // mantém a origem igual no cadastro do cliente
+  if(type==='entrada'&&clientId){const ci=clients.findIndex(c=>c.id===clientId);if(ci>=0)clients[ci]={...clients[ci],origin:data.origin};}
+  pendingMovePrefill=null;
   saveAll();
   closeModal('move-modal');
   renderMovementPanel();
   renderChurnPanel();
+  if(document.getElementById('page-clientes')?.classList.contains('active'))renderClients();
   showToast(editMovementId?'Movimentação atualizada':'Movimentação registrada');
 }
 
@@ -4039,7 +4076,7 @@ function renderMovementPanel(){
   list.innerHTML=rows.map(mv=>{
     const ti=typeInfo[mv.type]||{dot:'#9ca3af',label:mv.type,badge:'b-gray'};
     const auto=mv.src==='auto';
-    const autoNote=auto?(mv.type==='entrada'?'Pela data de entrada do cliente':'Pela data de saída do cliente'):'';
+    const autoNote=auto?(mv.type==='entrada'?'Puxado do cadastro do cliente — clique no lápis para informar a origem':'Pela data de saída do cliente'):'';
     return`<div class="move-row">
       <div class="move-dot" style="background:${ti.dot}"></div>
       <div style="flex:1;min-width:0">
@@ -4048,12 +4085,13 @@ function renderMovementPanel(){
           <span class="badge ${ti.badge}" style="font-size:10px">${ti.label}</span>
           ${mv.type==='saida'&&mv.reason?`<span class="badge b-gray" style="font-size:10px">${reasonLabels[mv.reason]||mv.reason}</span>`:''}
           ${auto?'<span class="badge b-gray" style="font-size:10px">Automático</span>':''}
+          ${mv.type==='entrada'&&mv.origin?`<span class="badge b-blue" style="font-size:10px">📍 ${_origemLabel(mv.origin)||mv.origin}</span>`:''}
         </div>
         ${mv.value?`<div class="move-meta">${fmt(mv.value)}/mês</div>`:''}
         ${mv.notes?`<div class="move-meta" style="font-style:italic">${mv.notes}</div>`:''}
         ${autoNote?`<div class="move-meta" style="font-style:italic">${autoNote}</div>`:''}
       </div>
-      ${auto?'':`<div style="display:flex;gap:4px;flex-shrink:0">
+      ${auto?`<div style="display:flex;gap:4px;flex-shrink:0"><button class="btn btn-secondary btn-sm" title="Informar origem / editar" onclick="openMoveFromClient('${mv.client_id}','${mv.type}')">${editIcon}</button></div>`:`<div style="display:flex;gap:4px;flex-shrink:0">
         <button class="btn btn-secondary btn-sm" onclick="openMoveModal('${mv.id}')">${editIcon}</button>
         <button class="btn btn-danger btn-sm" onclick="deleteMovement('${mv.id}')">${delIcon}</button>
       </div>`}
@@ -4089,7 +4127,7 @@ function getMonthFlows(month){
     const keys=[c?c.id:null,_normName(mv.name),mv.client_id].filter(Boolean);
     if(mv.type==='entrada'&&!keys.some(k=>seenE.has(k))){
       keys.forEach(k=>seenE.add(k));
-      entradas.push({name:mv.name,value:Number(mv.value||0)||Number(c?.monthly_value||0),src:'mov',id:mv.id,notes:mv.notes});
+      entradas.push({name:mv.name,value:Number(mv.value||0)||Number(c?.monthly_value||0),src:'mov',id:mv.id,notes:mv.notes,origin:mv.origin||c?.origin||''});
     }
     if(mv.type==='saida'&&!keys.some(k=>seenS.has(k))){
       keys.forEach(k=>seenS.add(k));
@@ -4100,11 +4138,11 @@ function getMonthFlows(month){
     const keys=[c.id,_normName(c.company_name)];
     if((c.start_date||'').slice(0,7)===month&&!keys.some(k=>seenE.has(k))){
       keys.forEach(k=>seenE.add(k));
-      entradas.push({name:c.company_name,value:Number(c.monthly_value||0),src:'auto'});
+      entradas.push({name:c.company_name,value:Number(c.monthly_value||0),src:'auto',client_id:c.id,origin:c.origin||''});
     }
     if(c.status==='cancelado'&&_clientExitMonth(c)===month&&!keys.some(k=>seenS.has(k))){
       keys.forEach(k=>seenS.add(k));
-      saidas.push({name:c.company_name,value:Number(c.monthly_value||0),orphan:false,src:'auto'});
+      saidas.push({name:c.company_name,value:Number(c.monthly_value||0),orphan:false,src:'auto',client_id:c.id});
     }
   });
   return{entradas,saidas};
@@ -4796,8 +4834,9 @@ function openClientModal(id){
   editClientId=id||null;
   const c=id?clients.find(x=>x.id===id):null;
   document.getElementById('cm-title').textContent=c?'Editar cliente':'Novo cliente';
-  const fmap={company:'company_name',contact:'contact_name',whatsapp:'whatsapp',email:'email',niche:'niche',city:'city',start:'start_date',value:'monthly_value',due:'due_day',pay:'payment_method',status:'status',rel:'relationship',res:'results',churn:'churn_risk',notes:'notes'};
+  const fmap={company:'company_name',contact:'contact_name',whatsapp:'whatsapp',email:'email',niche:'niche',city:'city',start:'start_date',origin:'origin',value:'monthly_value',due:'due_day',pay:'payment_method',status:'status',rel:'relationship',res:'results',churn:'churn_risk',notes:'notes'};
   Object.entries(fmap).forEach(([f,k])=>{const el=document.getElementById('cf-'+f);if(el)el.value=c?(c[k]||''):(f==='status'?'ativo':f==='rel'||f==='res'?'otimo':f==='churn'?'baixo':'')});
+  _fillOrigin('cf-origin',c?c.origin:'');
   if(!c){const stEl=document.getElementById('cf-start');if(stEl)stEl.value=new Date().toISOString().slice(0,10);} // novo cliente: entrada = hoje (a cobrança começa aqui)
   const cmEl=document.getElementById('cf-contract-months');
   if(cmEl)cmEl.value=c?c.contract_months||'':'';
@@ -4913,6 +4952,7 @@ function saveClient(){
     niche:document.getElementById('cf-niche').value,
     city:document.getElementById('cf-city').value,
     start_date:document.getElementById('cf-start').value||(existing?'':new Date().toISOString().slice(0,10)),
+    origin:document.getElementById('cf-origin')?.value||'',
     monthly_value:+document.getElementById('cf-value').value||0,
     due_day:+document.getElementById('cf-due').value||5,
     contract_months:+document.getElementById('cf-contract-months')?.value||0,
