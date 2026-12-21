@@ -4154,8 +4154,16 @@ function renderColaboradores(){
   const totalMRR=ativos.reduce((a,c)=>a+Number(c.monthly_value||0),0);
   if(!total){wrap.innerHTML='<div class="empty"><p>Nenhum cliente ativo</p></div>';return;}
 
-  const groups=systemUsers.filter(u=>u.level==='gestor'||u.level==='admin').map(u=>({u,name:u.name,role:u.role||'Gestor',color:u.color||'#0161ff',cl:ativos.filter(c=>clientBelongsTo(c,u))}));
-  const used=new Set(groups.flatMap(g=>g.cl.map(c=>c.id)));
+  // Um gestor por nome (evita duplicar usuário repetido) e cada cliente conta uma única vez
+  const _seenNames=new Set(), _usedIds=new Set();
+  const groups=systemUsers.filter(u=>u.level==='gestor'||u.level==='admin').filter(u=>{
+    const k=_normName(u.name);if(_seenNames.has(k))return false;_seenNames.add(k);return true;
+  }).map(u=>{
+    const cl=ativos.filter(c=>!_usedIds.has(c.id)&&(clientBelongsTo(c,u)||systemUsers.some(x=>_normName(x.name)===_normName(u.name)&&clientBelongsTo(c,x))));
+    cl.forEach(c=>_usedIds.add(c.id));
+    return{u,name:u.name,role:u.role||'Gestor',color:u.color||'#0161ff',cl};
+  });
+  const used=_usedIds;
   const sem=ativos.filter(c=>!used.has(c.id));
   if(sem.length)groups.push({u:null,name:'Sem gestor',role:'Não atribuído',color:'#9ca3af',cl:sem});
   const rows=groups.filter(g=>g.cl.length||g.u?.level==='gestor').map(g=>{
