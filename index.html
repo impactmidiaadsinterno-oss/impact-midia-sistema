@@ -1632,6 +1632,7 @@ ALTER TABLE revenue_entries ENABLE ROW LEVEL SECURITY;</div>
       <div style="display:flex;gap:8px;align-items:center">
         <div id="cd-health-badge"></div>
         <div id="cd-manager-badge"></div>
+  <div id="cd-perfil-badge" style="display:flex;gap:4px;flex-wrap:wrap"></div>
         <button class="btn btn-secondary btn-sm admin-only" onclick="openClientModal(currentDetailClientId)">
           <svg viewBox="0 0 24 24" width="11" height="11" stroke="currentColor" fill="none" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>Editar
         </button>
@@ -1651,8 +1652,6 @@ ALTER TABLE revenue_entries ENABLE ROW LEVEL SECURITY;</div>
       <button class="client-tab" onclick="switchClientTab('onboarding',this)">Onboarding</button>
       <button class="client-tab" onclick="switchClientTab('faturamento',this)">Faturamento</button>
       <button class="client-tab" onclick="switchClientTab('resultados',this)">Resultados</button>
-      <button class="client-tab" onclick="switchClientTab('diario',this)">Diário de Otimização</button>
-      <button class="client-tab" onclick="switchClientTab('criativos',this)">Criativos</button>
       <button class="client-tab" onclick="switchClientTab('semanal',this)">Status Semanal</button>
     </div>
   </div>
@@ -5012,6 +5011,7 @@ function renderClients(){
       <td>
         <div class="tdb">${c.company_name}</div>
         <div class="td2" style="font-size:11px">${c.niche||'—'}</div>
+        ${_perfilMini(c)}
       </td>
       <td class="td2">${c.contact_name||'—'}</td>
       <td>
@@ -5190,6 +5190,7 @@ function saveClient(){
     cd_pendencias_head:existing?.cd_pendencias_head||[],cd_diario:existing?.cd_diario||{google:[],meta:[]},
     cd_criativos:existing?.cd_criativos||[],health_score:0,
     created_at:existing?.created_at||new Date().toISOString(),
+    perfil_tags:existing?.perfil_tags||[],perfil_obs:existing?.perfil_obs||'',
     exit_date:data_status_cancelado(existing),
   };
   data.health_score=calcHealth(data);
@@ -7601,6 +7602,7 @@ function openClientDetail(id){
   const fr=farolMap[c.churn_risk];
   document.getElementById('cd-health-badge').innerHTML=fr?`<span style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:${fr.cor};background:${fr.bg};padding:4px 12px;border-radius:20px">${fr.emoji} ${fr.label}</span>`:'';
   document.getElementById('cd-manager-badge').innerHTML=mu?`<span style="font-size:12px;font-weight:700;color:${mu.color};background:${mu.color}18;padding:3px 10px;border-radius:20px">${mu.name}</span>`:'';
+  cdRenderPerfilBadge(c);
   switchClientTab('resumo',document.querySelector('.client-tabs-bar .client-tab'));
 }
 
@@ -7638,6 +7640,63 @@ function switchClientTab(tab,el){
 // ══════════════════════════════════════════════════════
 // ABA RESUMO DO CLIENTE
 // ══════════════════════════════════════════════════════
+// ══════════════ PERFIL DE ATENDIMENTO DO CLIENTE (como é lidar com ele) ══════════════
+const PERFIL_TAGS=[
+  {t:'Tranquilo',tone:'good'},{t:'Fácil de lidar',tone:'good'},{t:'Paga em dia',tone:'good'},{t:'Confia no trabalho',tone:'good'},
+  {t:'Participativo',tone:'neutral'},{t:'Quer relatório frequente',tone:'neutral'},{t:'Indeciso',tone:'neutral'},
+  {t:'Cobra muito',tone:'bad'},{t:'Exigente',tone:'bad'},{t:'Difícil de lidar',tone:'bad'},{t:'Demora a responder',tone:'bad'},{t:'Atrasa pagamento',tone:'bad'},{t:'Reclama de preço',tone:'bad'},
+];
+const _PERFIL_TONE={good:['#16a34a','rgba(22,163,74,.12)'],neutral:['#0161ff','rgba(1,97,255,.1)'],bad:['#dc2626','rgba(220,38,38,.1)']};
+const _escAttr=v=>String(v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+function _tagTone(t){return(PERFIL_TAGS.find(x=>x.t===t)||{}).tone||'neutral';}
+function _perfilChip(t,active,clickable){
+  const [cor,bg]=_PERFIL_TONE[_tagTone(t)];
+  const st=active?`color:${cor};background:${bg};border:1px solid ${cor}55;font-weight:700`:`color:var(--text-3);background:transparent;border:1px dashed var(--border);font-weight:500`;
+  return`<span ${clickable?`data-tag="${_escAttr(t)}" onclick="toggleClientTag(this.dataset.tag)"`:''} style="${st};font-size:11px;padding:3px 10px;border-radius:20px;${clickable?'cursor:pointer;':''}white-space:nowrap">${_escAttr(t)}</span>`;
+}
+function _perfilMini(c){
+  const tags=(c.perfil_tags||[]).slice(0,3);
+  return tags.length?`<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px">${tags.map(t=>_perfilChip(t,true,false)).join('')}</div>`:'';
+}
+function cdRenderPerfilBadge(c){
+  const el=document.getElementById('cd-perfil-badge');if(!el)return;
+  el.innerHTML=(c.perfil_tags||[]).map(t=>_perfilChip(t,true,false)).join('');
+}
+function _perfilSectionHtml(c){
+  const tags=c.perfil_tags||[];
+  const custom=tags.filter(t=>!PERFIL_TAGS.some(x=>x.t===t));
+  const chips=[...PERFIL_TAGS.map(x=>x.t),...custom].map(t=>_perfilChip(t,tags.includes(t),true)).join('');
+  return`<div style="margin-top:16px">
+    <div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.07em;margin-bottom:8px">🧭 Como é lidar com ele (clique para marcar)</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px">${chips}</div>
+    <div style="display:flex;gap:6px;margin-top:10px">
+      <input class="inp" id="perfil-custom" placeholder="Outra característica..." style="font-size:12px;padding:6px 10px" onkeydown="if(event.key==='Enter'){addCustomPerfilTag();}"/>
+      <button class="btn btn-secondary btn-sm" onclick="addCustomPerfilTag()">Adicionar</button>
+    </div>
+    <textarea class="inp" id="perfil-obs" rows="2" placeholder="Observação sobre o atendimento (ex: prefere áudio, só responde à tarde...)" style="margin-top:8px;font-size:12px" onblur="saveClientPerfilObs(this.value)">${_escAttr(c.perfil_obs||'')}</textarea>
+  </div>`;
+}
+function _updateClientPerfil(mut){
+  const i=clients.findIndex(x=>x.id===currentDetailClientId);if(i<0)return;
+  const c={...clients[i]};mut(c);clients[i]=c;
+  saveAll();
+  renderCdResumo();
+  cdRenderPerfilBadge(c);
+}
+function toggleClientTag(tag){
+  _updateClientPerfil(c=>{const t=c.perfil_tags||[];c.perfil_tags=t.includes(tag)?t.filter(x=>x!==tag):[...t,tag];});
+}
+function addCustomPerfilTag(){
+  const el=document.getElementById('perfil-custom');const v=(el?.value||'').trim();
+  if(!v)return;
+  _updateClientPerfil(c=>{const t=c.perfil_tags||[];if(!t.includes(v))c.perfil_tags=[...t,v];});
+}
+function saveClientPerfilObs(v){
+  const i=clients.findIndex(x=>x.id===currentDetailClientId);if(i<0)return;
+  if((clients[i].perfil_obs||'')===v)return;
+  clients[i]={...clients[i],perfil_obs:v};saveAll();
+}
+
 function renderCdResumo(){
   const c=clients.find(x=>x.id===currentDetailClientId);if(!c)return;
   const isAdmin=currentSystemUser?.level==='admin';
@@ -7648,6 +7707,7 @@ function renderCdResumo(){
   const pendencias=c.cd_pendencias_head||[];
   const pendOpen=pendencias.filter(p=>!p.done).length;
   const r=c.cd_resumo||{};
+  const perfilHtml=_perfilSectionHtml(c);
   document.getElementById('cd-resumo-body').innerHTML=`
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px">
       <!-- PERFIL -->
@@ -7665,6 +7725,7 @@ function renderCdResumo(){
           {l:'Status',v:c.cd_health?`<span style="font-weight:700;color:${healthColor[c.cd_health]}">${healthLabel[c.cd_health]}</span>`:'—'},
           {l:'Plataforma',v:c.platform?{meta:'Meta Ads',google:'Google Ads',ambos:'Meta + Google'}[c.platform]||c.platform:'—'},
         ].map(x=>`<div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--border)"><span style="font-size:11px;color:var(--text-3);font-weight:600;text-transform:uppercase;letter-spacing:.05em">${x.l}</span><span style="font-size:13px">${x.v}</span></div>`).join('')}
+        ${perfilHtml}
       </div>
       <!-- REGIÕES E PERFIL -->
       <div class="card cp">
