@@ -3145,7 +3145,35 @@ async function initSupabase(){
   }
 }
 
-function calcHealth(c){let s=100;if(c.relationship==='atencao')s-=15;if(c.relationship==='ruim')s-=30;if(c.results==='atencao')s-=15;if(c.results==='ruim')s-=30;if(c.churn_risk==='medio')s-=10;if(c.churn_risk==='alto')s-=25;if(c.status==='pausado')s-=10;if(c.status==='cancelado')s-=50;return Math.max(0,Math.min(100,s))}
+// Farol único: churn_risk (baixo/medio/alto) é a fonte; cd_health (saudavel/atencao/risco) espelha
+const _FAROL_TO_HEALTH={baixo:'saudavel',medio:'atencao',alto:'risco'};
+const _HEALTH_TO_FAROL={saudavel:'baixo',atencao:'medio',risco:'alto'};
+function hOf(c){return _FAROL_TO_HEALTH[farolOf(c)]||'';}
+function farolOf(c){return c.churn_risk||_HEALTH_TO_FAROL[c.cd_health]||'';}
+function setFarol(c,nivel){c.churn_risk=nivel;c.cd_health=_FAROL_TO_HEALTH[nivel]||c.cd_health;}
+function farolRefreshAll(){
+  try{
+    const id=(document.querySelector('.page.active')||{}).id||'';
+    const p=id.replace('page-','');
+    if(p==='dashboard')renderDashboard();
+    if(p==='clientes')renderClients();
+    if(p==='gestor-dashboard')renderGestorDashboard();
+    if(p==='cs')renderCs();
+    if(p==='farol-admin')renderFarolAdmin();
+    if(p==='client-detail'||currentDetailClientId){
+      const c=clients.find(x=>x.id===currentDetailClientId);
+      const el=document.getElementById('cd-health-badge');
+      if(c&&el&&el.offsetParent!==null)cdRenderFarolBadge(c);
+    }
+  }catch(e){console.warn('farolRefreshAll',e)}
+}
+function cdRenderFarolBadge(c){
+  const farolMap={baixo:{emoji:'🟢',label:'Saudável',cor:'#16a34a',bg:'rgba(22,163,74,.12)'},medio:{emoji:'🟡',label:'Atenção',cor:'#d97706',bg:'rgba(217,119,6,.12)'},alto:{emoji:'🔴',label:'Em Risco',cor:'#dc2626',bg:'rgba(220,38,38,.12)'}};
+  const fr=farolMap[farolOf(c)];
+  const el=document.getElementById('cd-health-badge');if(!el)return;
+  el.innerHTML=fr?`<span style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:${fr.cor};background:${fr.bg};padding:4px 12px;border-radius:20px">${fr.emoji} ${fr.label}</span>`:'';
+}
+function calcHealth(c){const _f=farolOf(c);if(_f==='baixo')return 100;if(_f==='medio')return 60;if(_f==='alto')return 25;let s=100;if(c.relationship==='atencao')s-=15;if(c.relationship==='ruim')s-=30;if(c.results==='atencao')s-=15;if(c.results==='ruim')s-=30;if(c.churn_risk==='medio')s-=10;if(c.churn_risk==='alto')s-=25;if(c.status==='pausado')s-=10;if(c.status==='cancelado')s-=50;return Math.max(0,Math.min(100,s))}
 function healthColor(s){return s>=75?'#16a34a':s>=50?'#d97706':'#dc2626'}
 function healthBadge(s){return s>=75?'<span class="badge b-green">Saudável</span>':s>=50?'<span class="badge b-yellow">Atenção</span>':'<span class="badge b-red">Risco</span>'}
 function statusBadge(s){const m={ativo:'b-green',pausado:'b-yellow',cancelado:'b-red'};return`<span class="badge ${m[s]||'b-gray'}">${s}</span>`}
@@ -7154,10 +7182,10 @@ function renderOrganograma(){
 
   gestores.forEach(g=>{
     const myClients=baseClients.filter(c=>clientBelongsTo(c,g)&&c.status==='ativo');
-    const mySaudaveis=myClients.filter(c=>c.cd_health==='saudavel').length;
-    const myAtencao=myClients.filter(c=>c.cd_health==='atencao').length;
-    const myRisco=myClients.filter(c=>c.cd_health==='risco').length;
-    const mySemStatus=myClients.filter(c=>!c.cd_health).length;
+    const mySaudaveis=myClients.filter(c=>hOf(c)==='saudavel').length;
+    const myAtencao=myClients.filter(c=>hOf(c)==='atencao').length;
+    const myRisco=myClients.filter(c=>hOf(c)==='risco').length;
+    const mySemStatus=myClients.filter(c=>!hOf(c)).length;
     const myMRR=myClients.reduce((a,c)=>a+Number(c.monthly_value||0),0);
     const initials=g.name.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
 
@@ -7427,9 +7455,9 @@ function renderGestorDashboard(){
   const myClients=isCs?clients.filter(c=>c.cs_id===u.id):clients.filter(c=>clientBelongsTo(c,u));
   const active=myClients.filter(c=>c.status==='ativo');
   const paused=myClients.filter(c=>c.status==='pausado');
-  const atRisk=active.filter(c=>c.cd_health==='risco');
-  const atencao=active.filter(c=>c.cd_health==='atencao');
-  const saudaveis=active.filter(c=>c.cd_health==='saudavel');
+  const atRisk=active.filter(c=>hOf(c)==='risco');
+  const atencao=active.filter(c=>hOf(c)==='atencao');
+  const saudaveis=active.filter(c=>hOf(c)==='saudavel');
 
   document.getElementById('gestor-dash-title').textContent=`Olá, ${u.name.split(' ')[0]} 👋`;
   document.getElementById('gestor-dash-sub').textContent=`${active.length} cliente${active.length!==1?'s':''} ativos na sua carteira`;
@@ -7497,7 +7525,7 @@ function renderGestorDashboard(){
   document.getElementById('gestor-clients-list').innerHTML=myClients.length
     ?myClients.map(c=>{
       const isActive=c.status==='ativo';
-      const dot=statusColors[c.cd_health]||'#9ca3af';
+      const dot=statusColors[hOf(c)]||'#9ca3af';
       const phase=phaseLabels[c.project_phase]||c.project_phase||'Fase não definida';
       // Onboarding progress
       const allTasks=ONBOARDING_PHASES_CD.flatMap(p=>p.tasks);
@@ -7524,7 +7552,7 @@ function renderGestorDashboard(){
           </div>
           <div style="display:flex;align-items:center;gap:5px;flex-shrink:0">
             <div style="width:8px;height:8px;border-radius:50%;background:${dot}"></div>
-            <span style="font-size:10px;font-weight:600;color:${dot}">${statusLabels[c.cd_health]?.replace(/[🟢🟡🔴]\s?/,'')||'—'}</span>
+            <span style="font-size:10px;font-weight:600;color:${dot}">${statusLabels[hOf(c)]?.replace(/[🟢🟡🔴]\s?/,'')||'—'}</span>
           </div>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px">
@@ -7675,8 +7703,7 @@ function openClientDetail(id){
   document.getElementById('cd-sub').textContent=[c.contact_name,c.niche,c.city].filter(Boolean).join(' · ');
   // Badge de farol CS (churn_risk) — visível para todos que acessam o cliente
   const farolMap={baixo:{emoji:'🟢',label:'Saudável',cor:'#16a34a',bg:'rgba(22,163,74,.12)'},medio:{emoji:'🟡',label:'Atenção',cor:'#d97706',bg:'rgba(217,119,6,.12)'},alto:{emoji:'🔴',label:'Em Risco',cor:'#dc2626',bg:'rgba(220,38,38,.12)'}};
-  const fr=farolMap[c.churn_risk];
-  document.getElementById('cd-health-badge').innerHTML=fr?`<span style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:${fr.cor};background:${fr.bg};padding:4px 12px;border-radius:20px">${fr.emoji} ${fr.label}</span>`:'';
+  cdRenderFarolBadge(c);
   document.getElementById('cd-manager-badge').innerHTML=mu?`<span style="font-size:12px;font-weight:700;color:${mu.color};background:${mu.color}18;padding:3px 10px;border-radius:20px">${mu.name}</span>`:'';
   cdRenderPerfilBadge(c);
   switchClientTab('resumo',document.querySelector('.client-tabs-bar .client-tab'));
@@ -7809,7 +7836,7 @@ function renderCdResumo(){
           {l:'Início',v:c.start_date?c.start_date.split('-').reverse().join('/'):'—'},
           {l:'Gestor',v:mu?`<span style="font-weight:700;color:${mu.color}">${mu.name}</span>`:'—'},
           {l:'Fase',v:phaseLabels[c.project_phase]||c.project_phase||'—'},
-          {l:'Status',v:c.cd_health?`<span style="font-weight:700;color:${healthColor[c.cd_health]}">${healthLabel[c.cd_health]}</span>`:'—'},
+          {l:'Status',v:hOf(c)?`<span style="font-weight:700;color:${healthColor[hOf(c)]}">${healthLabel[hOf(c)]}</span>`:'—'},
           {l:'Plataforma',v:c.platform?{meta:'Meta Ads',google:'Google Ads',ambos:'Meta + Google'}[c.platform]||c.platform:'—'},
         ].map(x=>`<div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--border)"><span style="font-size:11px;color:var(--text-3);font-weight:600;text-transform:uppercase;letter-spacing:.05em">${x.l}</span><span style="font-size:13px">${x.v}</span></div>`).join('')}
         ${perfilHtml}
@@ -8016,7 +8043,7 @@ function renderCdIdentificacao(){
   // Semaforo
   ['saudavel','atencao','risco'].forEach(s=>{
     const el=document.querySelector(`#cd-semaforo .sem-opt-cd[onclick*="${s}"]`);
-    if(el)el.classList.toggle('sel',c.cd_health===s);
+    if(el)el.classList.toggle('sel',hOf(c)===s);
   });
   document.getElementById('cd-maior-resultado').value=c.cd_maior_resultado||'';
   document.getElementById('cd-proxima-acao').value=c.cd_proxima_acao||'';
@@ -8042,11 +8069,9 @@ function setClientPhase(phase){
 }
 function setCdStatus(status,el){
   const c=clients.find(x=>x.id===currentDetailClientId);if(!c)return;
-  c.cd_health=status;
+  setFarol(c,_HEALTH_TO_FAROL[status]);
   saveAll();renderCdIdentificacao();
-  const lbl=document.getElementById('cd-health-badge');
-  const m={saudavel:{cls:'b-green',label:'🟢 Saudável'},atencao:{cls:'b-yellow',label:'🟡 Atenção'},risco:{cls:'b-red',label:'🔴 Risco'}};
-  const hs=m[status];if(lbl&&hs)lbl.innerHTML=`<span class="badge ${hs.cls}">${hs.label}</span>`;
+  cdRenderFarolBadge(c);
   showToast('Status atualizado');
 }
 function saveCdExtras(){
@@ -8784,7 +8809,7 @@ function openNewCsUser(){
 
 function adminSetClientFarol(clientId,nivel){
   const c=clients.find(x=>x.id===clientId);if(!c)return;
-  c.churn_risk=nivel;saveAll();renderFarolAdmin();showToast('Farol atualizado');
+  setFarol(c,nivel);saveAll();renderFarolAdmin();farolRefreshAll();showToast('Farol atualizado');
 }
 function adminSaveClientCsObs(clientId,val){
   const c=clients.find(x=>x.id===clientId);if(!c)return;
@@ -9512,15 +9537,9 @@ function renderCsFarol(ativos,hoje){
             </div>
             <div style="font-size:11px;color:var(--text-3);margin-top:1px">${c.niche||'—'} · ${c.manager||'—'}</div>
           </div>
-          <!-- Score mini -->
-          <div style="flex:0 0 110px">
-            <div style="display:flex;justify-content:space-between;margin-bottom:3px">
-              <span style="font-size:10px;color:var(--text-3)">Saúde</span>
-              <span style="font-size:11px;font-weight:800;color:${cor}">${pct}%</span>
-            </div>
-            <div style="height:5px;background:var(--surface-2);border-radius:3px">
-              <div style="height:100%;width:${pct}%;background:${cor};border-radius:3px"></div>
-            </div>
+          <!-- Farol (somente cor) -->
+          <div style="flex:0 0 auto">
+            <span style="font-size:11px;font-weight:700;color:${cor};background:${cor}1a;padding:4px 12px;border-radius:20px;white-space:nowrap">${emoji} ${status}</span>
           </div>
           <!-- LTV (oculto para CS) -->
           ${ltv&&!(currentSystemUser&&currentSystemUser.level==='cs')?`<div style="flex:0 0 auto;text-align:right">
@@ -9560,8 +9579,9 @@ function renderCsFarol(ativos,hoje){
 
 function csSetFarolStatus(clientId,nivel){
   const c=clients.find(x=>x.id===clientId);if(!c)return;
-  c.churn_risk=nivel;
+  setFarol(c,nivel);
   saveAll();
+  farolRefreshAll();
   showToast({baixo:'🟢 Marcado como saudável',medio:'🟡 Marcado como atenção',alto:'🔴 Marcado como em risco'}[nivel]);
   // Atualiza APENAS o card deste cliente, sem re-renderizar tudo (evita bug de outros cards mudarem)
   const hoje=new Date();hoje.setHours(0,0,0,0);
@@ -10066,8 +10086,9 @@ function csSetTierFicha(clientId,tierId){
 
 function csFichaSetFarol(clientId,nivel){
   const c=clients.find(x=>x.id===clientId);if(!c)return;
-  c.churn_risk=nivel;
+  setFarol(c,nivel);
   saveAll();
+  farolRefreshAll();
   showToast({baixo:'🟢 Saudável',medio:'🟡 Atenção',alto:'🔴 Em risco'}[nivel]);
   renderFichaCs(clientId,'info');
 }
@@ -10444,7 +10465,7 @@ function saveCsClientModal(clientId){
   const npsVal=document.getElementById('csm-nps')?.value;
   if(npsVal!==''&&npsVal!==null&&npsVal!==undefined)cs.nps_atual=Number(npsVal);
   const obsVal=document.getElementById('csm-obs')?.value;if(obsVal!==undefined)cs.obs=obsVal;
-  const churnVal=document.getElementById('csm-churn')?.value;if(churnVal)c.churn_risk=churnVal;
+  const churnVal=document.getElementById('csm-churn')?.value;if(churnVal)setFarol(c,churnVal);
   // Novos campos do farol
   const fMotivo=document.getElementById('csm-farol-motivo')?.value;if(fMotivo!==undefined)cs.farol_motivo=fMotivo;
   const fUlt=document.getElementById('csm-farol-ultima')?.value;if(fUlt)cs.farol_ultima_revisao=fUlt;
