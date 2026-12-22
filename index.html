@@ -10421,32 +10421,6 @@ function openCsClientModal(clientId){
         }).join('')}
       </div>
       <input type="hidden" id="csm-churn" value="${c.churn_risk||''}"/>
-      <!-- Motivo -->
-      <div style="margin-bottom:10px">
-        <label class="lbl">Motivo da classificação</label>
-        <select class="inp" id="csm-farol-motivo" style="margin-top:4px">
-          <option value="">Selecionar motivo</option>
-          <option value="engajado" ${cs.farol_motivo==='engajado'?'selected':''}>✅ Cliente engajado e satisfeito</option>
-          <option value="distante" ${cs.farol_motivo==='distante'?'selected':''}>📉 Ficou distante / menos responsivo</option>
-          <option value="cancelou_reuniao" ${cs.farol_motivo==='cancelou_reuniao'?'selected':''}>❌ Cancelou reuniões sem reagendar</option>
-          <option value="questiona_valor" ${cs.farol_motivo==='questiona_valor'?'selected':''}>❓ Questiona se vale a pena continuar</option>
-          <option value="mencionou_cancelar" ${cs.farol_motivo==='mencionou_cancelar'?'selected':''}>⚠️ Mencionou cancelar ou não renovar</option>
-          <option value="outra_agencia" ${cs.farol_motivo==='outra_agencia'?'selected':''}>🏢 Procurando outra agência</option>
-          <option value="insatisfacao_recorrente" ${cs.farol_motivo==='insatisfacao_recorrente'?'selected':''}>🔴 Insatisfação recorrente e intensa</option>
-          <option value="outro" ${cs.farol_motivo==='outro'?'selected':''}>📝 Outro</option>
-        </select>
-      </div>
-      <!-- Datas -->
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
-        <div>
-          <label class="lbl">Última revisão do farol</label>
-          <input class="inp" type="date" id="csm-farol-ultima" value="${cs.farol_ultima_revisao||new Date().toISOString().slice(0,10)}" style="margin-top:4px"/>
-        </div>
-        <div>
-          <label class="lbl">Próxima revisão</label>
-          <input class="inp" type="date" id="csm-farol-proxima" value="${cs.farol_proxima_revisao||''}" style="margin-top:4px"/>
-        </div>
-      </div>
       <!-- Justificativa -->
       <div style="margin-bottom:12px">
         <label class="lbl">Justificativa da classificação</label>
