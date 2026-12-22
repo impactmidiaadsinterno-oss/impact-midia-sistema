@@ -934,14 +934,14 @@ body.is-gestor .admin-only,.body.is-sdr .admin-only{display:none!important}
       </select>
       <select class="inp" style="width:170px" onchange="filterByPhase(this.value)" id="client-phase-filter">
         <option value="">Todas as fases</option>
-        <option value="contrato">Contrato / Onboarding</option>
-        <option value="planejamento">Planejamento</option>
-        <option value="criacao">Criação</option>
-        <option value="inicio_campanhas">🚀 Início das campanhas</option>
-        <option value="lancamento">Lançamento</option>
-        <option value="otimizacao">Otimização</option>
-        <option value="escala">Escala</option>
-        <option value="manutencao">Manutenção</option>
+        <option value="aguardando_onboarding">Aguardando onboarding</option>
+        <option value="onboarding">Onboarding em andamento</option>
+        <option value="config_contas">Configuração das contas</option>
+        <option value="planejamento">Planejamento estratégico</option>
+        <option value="estrategia_no_ar">Estratégia no ar</option>
+        <option value="otimizacao">Otimização e acompanhamento</option>
+        <option value="renovacao">Processo de renovação</option>
+        <option value="encerrado">Encerrado / cancelado</option>
       </select>
       <select class="inp" style="width:165px" onchange="sortClients(this.value)" id="client-sort-select">
         <option value="gestor">Ordenar: Gestor</option>
@@ -1908,15 +1908,14 @@ ALTER TABLE revenue_entries ENABLE ROW LEVEL SECURITY;</div>
       <div class="fgroup s2"><label class="lbl">Fase do projeto</label>
         <select class="inp" id="cf-phase">
           <option value="">Selecione</option>
-          <option value="contrato">Contrato / Onboarding</option>
-          <option value="planejamento">Planejamento estratégico</option>
-          <option value="criacao">Criação de conteúdo</option>
-          <option value="inicio_campanhas">🚀 Início das campanhas</option>
-          <option value="lancamento">Lançamento de campanha</option>
-          <option value="otimizacao">Otimização</option>
-          <option value="escala">Escala</option>
-          <option value="manutencao">Manutenção</option>
-          <option value="pausado">Pausado</option>
+        <option value="aguardando_onboarding">Aguardando onboarding</option>
+        <option value="onboarding">Onboarding em andamento</option>
+        <option value="config_contas">Configuração das contas</option>
+        <option value="planejamento">Planejamento estratégico</option>
+        <option value="estrategia_no_ar">Estratégia no ar</option>
+        <option value="otimizacao">Otimização e acompanhamento</option>
+        <option value="renovacao">Processo de renovação</option>
+        <option value="encerrado">Encerrado / cancelado</option>
         </select>
       </div>
       <div class="fgroup"><label class="lbl">WhatsApp</label><input class="inp" id="cf-whatsapp" placeholder="(11) 99999-9999"/></div>
@@ -2951,19 +2950,37 @@ let csNotificacoesResolvidas = S.load('csNotificacoesResolvidas',[]); // array o
 // Clientes que a CS NÃO deve visualizar (Carneiros Ar/Everaldo, M Serviços/Vinícius, Project Ar/Vinícius, Eclipse Telas, Simon Pet)
 const CS_CLIENTES_EXCLUIDOS = ['jz5rj95','umf7vjz','11uwz2m','idnkhii','0cl132b'];
 
-// Fases operacionais do cliente (armazenadas em c.cs_fase)
-const CS_FASES = [
-  {id:'f1',label:'Contrato assinado',cor:'#6b7280'},
-  {id:'f2',label:'Aguardando onboarding',cor:'#8b5cf6'},
-  {id:'f3',label:'Onboarding em andamento',cor:'#3b82f6'},
-  {id:'f4',label:'Briefing em andamento',cor:'#06b6d4'},
-  {id:'f5',label:'Planejamento estratégico',cor:'#0891b2'},
-  {id:'f6',label:'Config. e implementação',cor:'#f59e0b'},
-  {id:'f7',label:'Estratégia ativa',cor:'#16a34a'},
-  {id:'f8',label:'Acompanhamento e otimização',cor:'#059669'},
-  {id:'f9',label:'Processo de renovação',cor:'#d97706'},
-  {id:'f10',label:'Encerrado / cancelado',cor:'#dc2626'},
+// Fases do projeto (fonte única). c.cs_fase guarda o id (p1..p8) e c.project_phase guarda a key — sempre em par.
+const PROJECT_PHASES=[
+  {id:'p1',key:'aguardando_onboarding',label:'Aguardando onboarding',cor:'#8b5cf6',cls:'b-purple'},
+  {id:'p2',key:'onboarding',label:'Onboarding em andamento',cor:'#3b82f6',cls:'b-blue'},
+  {id:'p3',key:'config_contas',label:'Configuração das contas',cor:'#f59e0b',cls:'b-orange'},
+  {id:'p4',key:'planejamento',label:'Planejamento estratégico',cor:'#0891b2',cls:'b-blue'},
+  {id:'p5',key:'estrategia_no_ar',label:'Estratégia no ar',cor:'#16a34a',cls:'b-green'},
+  {id:'p6',key:'otimizacao',label:'Otimização e acompanhamento',cor:'#059669',cls:'b-green'},
+  {id:'p7',key:'renovacao',label:'Processo de renovação',cor:'#d97706',cls:'b-yellow'},
+  {id:'p8',key:'encerrado',label:'Encerrado / cancelado',cor:'#dc2626',cls:'b-red'},
 ];
+const CS_FASES=PROJECT_PHASES;
+const PHASE_LABEL=Object.fromEntries(PROJECT_PHASES.map(f=>[f.key,f.label]));
+const _PH_ID2KEY=Object.fromEntries(PROJECT_PHASES.map(f=>[f.id,f.key]));
+const _PH_KEY2ID=Object.fromEntries(PROJECT_PHASES.map(f=>[f.key,f.id]));
+// migração das fases antigas
+const _OLD_CSFASE={f1:'p1',f2:'p1',f3:'p2',f4:'p2',f5:'p4',f6:'p3',f7:'p5',f8:'p6',f9:'p7',f10:'p8'};
+const _OLD_PROJ={contrato:'onboarding',criacao:'config_contas',inicio_campanhas:'estrategia_no_ar',lancamento:'estrategia_no_ar',escala:'otimizacao',manutencao:'otimizacao'};
+function migratePhases(){
+  (clients||[]).forEach(c=>{
+    if(c.cs_fase&&_OLD_CSFASE[c.cs_fase])c.cs_fase=_OLD_CSFASE[c.cs_fase];
+    if(c.project_phase&&_OLD_PROJ[c.project_phase])c.project_phase=_OLD_PROJ[c.project_phase];
+    // mantém os dois campos em par (cs_fase manda se existir)
+    if(c.cs_fase&&_PH_ID2KEY[c.cs_fase])c.project_phase=_PH_ID2KEY[c.cs_fase];
+    else if(c.project_phase&&_PH_KEY2ID[c.project_phase])c.cs_fase=_PH_KEY2ID[c.project_phase];
+    const h=c.cd_cs&&c.cd_cs.fase_historico;
+    if(h)h.forEach(x=>{if(_OLD_CSFASE[x.de])x.de=_OLD_CSFASE[x.de];if(_OLD_CSFASE[x.para])x.para=_OLD_CSFASE[x.para];});
+  });
+}
+function _phaseSetBoth(c,id){c.cs_fase=id;c.project_phase=_PH_ID2KEY[id]||c.project_phase;}
+try{migratePhases();}catch(e){console.warn('migratePhases',e)}
 
 // Etapas de renovação
 const CS_RENOVACAO_ETAPAS = [
@@ -4970,19 +4987,10 @@ function saveAnnualGoal(){
 // ══════════════════════════════════════════════════════
 // Phase badge
 const phaseBadge=(p)=>{
-  const map={
-    contrato:   {cls:'b-purple', label:'Onboarding'},
-    planejamento:{cls:'b-blue',  label:'Planejamento'},
-    criacao:    {cls:'b-blue',   label:'Criação'},
-    inicio_campanhas:{cls:'b-orange', label:'🚀 Início das campanhas'},
-    lancamento: {cls:'b-orange', label:'Lançamento'},
-    otimizacao: {cls:'b-green',  label:'Otimização'},
-    escala:     {cls:'b-green',  label:'Escala'},
-    manutencao: {cls:'b-gray',   label:'Manutenção'},
-    pausado:    {cls:'b-yellow', label:'Pausado'},
-  };
-  const d=map[p];
-  return d?`<span class="badge ${d.cls}">${d.label}</span>`:`<span class="badge b-gray">${p||'—'}</span>`;
+  const f=PROJECT_PHASES.find(x=>x.key===p);
+  if(f)return`<span class="badge ${f.cls}">${f.label}</span>`;
+  if(p==='pausado')return'<span class="badge b-yellow">Pausado</span>';
+  return`<span class="badge b-gray">${p||'—'}</span>`;
 };
 
 const managerColor=(m)=>({
@@ -5015,7 +5023,7 @@ function renderClients(){
     return mQ&&sQ&&mgrQ&&phQ;
   });
   const sortMode=document.getElementById('client-sort-select')?.value||'gestor';
-  const phaseOrder={contrato:0,planejamento:1,criacao:2,inicio_campanhas:3,lancamento:4,otimizacao:5,escala:6,manutencao:7};
+  const phaseOrder=Object.fromEntries(PROJECT_PHASES.map((f,i)=>[f.key,i]));
   const churnOrder={alto:0,medio:1,baixo:2};
   filtered.sort((a,b)=>{
     if(sortMode==='az') return (a.company_name||'').localeCompare(b.company_name||'');
@@ -7072,7 +7080,7 @@ function importBackup(event){
         return;
       }
       if(!confirm(`Importar ${data.clients.length} clientes e todos os dados do backup?\n\nIsso substituirá os dados atuais.`)){return}
-      clients=data.clients||clients;
+      clients=data.clients||clients;migratePhases();
       revenues=data.revenues||revenues;
       expenses=data.expenses||expenses;
       goals=data.goals||goals;
@@ -7205,7 +7213,7 @@ function renderOrganograma(){
   const healthColor={saudavel:'#16a34a',atencao:'#d97706',risco:'#dc2626'};
   const healthBg={saudavel:'rgba(22,163,74,.1)',atencao:'rgba(217,119,6,.1)',risco:'rgba(220,38,38,.1)'};
   const healthLabel={saudavel:'Saudável',atencao:'Atenção',risco:'Risco'};
-  const phaseLabels={contrato:'Onboarding',planejamento:'Planejamento',criacao:'Criação',lancamento:'Lançamento',otimizacao:'Otimização',escala:'Escala',manutencao:'Manutenção'};
+  const phaseLabels=PHASE_LABEL;
 
   // Top summary bar (admin only)
   const totalActive=baseClients.filter(c=>c.status==='ativo').length;
@@ -7528,7 +7536,7 @@ function renderGestorDashboard(){
   // Status list — who needs attention
   const statusColors={baixo:'#16a34a',medio:'#d97706',alto:'#dc2626'};
   const statusLabels={baixo:'🟢 Saudável',medio:'🟡 Atenção',alto:'🔴 Em Risco'};
-  const phaseLabels={contrato:'Onboarding',planejamento:'Planejamento',criacao:'Criação',lancamento:'Lançamento',otimizacao:'Otimização',escala:'Escala',manutencao:'Manutenção'};
+  const phaseLabels=PHASE_LABEL;
 
   // Sort: risco first, then atencao, then saudavel
   // Sort usando churn_risk (fonte de verdade CS)
@@ -7551,7 +7559,7 @@ function renderGestorDashboard(){
     :'<div style="font-size:13px;color:var(--text-3);padding:16px 0">Nenhum cliente ativo atribuído a você ainda.</div>';
 
   // Phase list
-  const PHASES_CD=['contrato','planejamento','criacao','lancamento','otimizacao','escala','manutencao'];
+  const PHASES_CD=PROJECT_PHASES.map(f=>f.key);
   const phaseCounts={};
   active.forEach(c=>{const k=c.project_phase||'outro';phaseCounts[k]=(phaseCounts[k]||0)+1});
   document.getElementById('gestor-phase-list').innerHTML=
@@ -7859,7 +7867,7 @@ function renderCdResumo(){
   const c=clients.find(x=>x.id===currentDetailClientId);if(!c)return;
   const isAdmin=currentSystemUser?.level==='admin';
   const mu=systemUsers.find(u=>u.name===c.manager||u.name===c.manager_name);
-  const phaseLabels={contrato:'Onboarding',planejamento:'Planejamento',criacao:'Criação',lancamento:'Lançamento',otimizacao:'Otimização',escala:'Escala',manutencao:'Manutenção'};
+  const phaseLabels=PHASE_LABEL;
   const healthColor={saudavel:'#059669',atencao:'#d97706',risco:'#dc2626'};
   const healthLabel={saudavel:'🟢 Saudável',atencao:'🟡 Atenção',risco:'🔴 Risco'};
   const pendencias=c.cd_pendencias_head||[];
@@ -8049,15 +8057,7 @@ function renderCdIdentificacao(){
   const canSeeValue=currentSystemUser?.email==='jonathan@impactmidia.com'||currentSystemUser?.email==='vitorhugo@impactmidia.com'||currentSystemUser?.email==='admin@impactmidia.com';
 
   // Phase selector — editable by both admin and gestor
-  const PHASES_DEF=[
-    {key:'contrato',label:'Contrato / Onboarding',color:'#7c3aed',bg:'rgba(124,58,237,.1)'},
-    {key:'planejamento',label:'Planejamento',color:'#1d4ed8',bg:'rgba(29,78,216,.1)'},
-    {key:'criacao',label:'Criação',color:'#0891b2',bg:'rgba(8,145,178,.1)'},
-    {key:'lancamento',label:'Lançamento',color:'#c2410c',bg:'rgba(194,65,12,.1)'},
-    {key:'otimizacao',label:'Otimização',color:'#16a34a',bg:'rgba(22,163,74,.1)'},
-    {key:'escala',label:'Escala',color:'#0f766e',bg:'rgba(15,118,110,.1)'},
-    {key:'manutencao',label:'Manutenção',color:'#6b7280',bg:'rgba(107,114,128,.1)'},
-  ];
+  const PHASES_DEF=PROJECT_PHASES.map(f=>({key:f.key,label:f.label,color:f.cor,bg:f.cor+'1a'}));
   const curPhase=PHASES_DEF.find(p=>p.key===c.project_phase)||PHASES_DEF[0];
 
   document.getElementById('cd-phase-selector').innerHTML=`
@@ -8098,7 +8098,7 @@ function renderCdIdentificacao(){
 
 function setClientPhase(phase){
   const c=clients.find(x=>x.id===currentDetailClientId);if(!c)return;
-  c.project_phase=phase;
+  c.project_phase=phase;if(_PH_KEY2ID[phase])c.cs_fase=_PH_KEY2ID[phase];
   saveAll();
   // Re-render identification tab
   renderCdIdentificacao();
@@ -8108,7 +8108,7 @@ function setClientPhase(phase){
   if(document.getElementById('page-clientes').classList.contains('active')) renderClients();
   // Update gestor dashboard if visible
   if(document.getElementById('page-gestor-dashboard').classList.contains('active')) renderGestorDashboard();
-  const phaseLabels={contrato:'Onboarding',planejamento:'Planejamento',criacao:'Criação',lancamento:'Lançamento',otimizacao:'Otimização',escala:'Escala',manutencao:'Manutenção'};
+  const phaseLabels=PHASE_LABEL;
   showToast('Fase atualizada: '+( phaseLabels[phase]||phase));
 }
 function setCdStatus(status,el){
@@ -8987,8 +8987,6 @@ function renderCs(){
       <button class="client-tab" onclick="csSetTab('reunioes',this)">📅 Reuniões</button>
       <button class="client-tab" style="position:relative" onclick="csSetTab('alertas',this)">🔔 Alertas${totalAlertas>0?`<span style="position:absolute;top:2px;right:2px;background:#dc2626;color:#fff;border-radius:50%;width:16px;height:16px;font-size:9px;display:flex;align-items:center;justify-content:center;font-weight:700">${totalAlertas}</span>`:''}</button>
       <button class="client-tab" onclick="csSetTab('kanban',this)" style="opacity:.65;font-size:12px">📌 Fases</button>
-      <button class="client-tab" onclick="csSetTab('tarefas',this)" style="opacity:.65;font-size:12px">✅ Tarefas</button>
-      <button class="client-tab" onclick="csSetTab('rotina',this)" style="opacity:.65;font-size:12px">📆 Rotina</button>
     </div>
 
     <div id="cs-tab-visaogeral" class="cs-tab">${renderCsVisaoGeral(ativos,hoje)}</div>
@@ -9039,7 +9037,7 @@ function _renderCsKpis(ativos,hoje){
     return diff>=0&&diff<=40;
   });
   const renovacaoPendente=ativos.filter(c=>{
-    if(c.cs_fase!=='f9')return false;
+    if(c.cs_fase!=='p7')return false;
     const et=c.cd_cs?.renovacao_etapa_v2||'rv0';
     return !['rv2','rv3'].includes(et); // Pendente = não resolvido ainda
   });
@@ -9079,7 +9077,6 @@ function _renderCsKpis(ativos,hoje){
     {label:'Reunião pendente',val:reunMensalPendente.length,cor:'#7c3aed',icon:'📅',key:'reunMensalPendente'},
     {label:'Feedback pendente',val:feedbackSemanalPendente.length,cor:'#0891b2',icon:'💬',key:'feedbackSemanalPendente'},
     {label:'Renovação em 40d',val:renovacaoBreve.length,cor:'#d97706',icon:'🔄',key:'renovacaoBreve'},
-    {label:'Tarefas atrasadas',val:tarefasAtrasadas,cor:tarefasAtrasadas>0?'#dc2626':'#16a34a',icon:'⚠️',key:null},
   ];
 
   wrap.innerHTML=`
@@ -10240,7 +10237,7 @@ function renderCsLog(ativos){
 
 function renderCsRenovacoes(ativos,hoje){
   // Só clientes na fase "Processo de renovação" (f9)
-  const emRenovacao=ativos.filter(c=>c.cs_fase==='f9');
+  const emRenovacao=ativos.filter(c=>c.cs_fase==='p7');
 
   if(emRenovacao.length===0){
     return`<div style="text-align:center;padding:60px 24px;color:var(--text-3)">
@@ -10599,7 +10596,7 @@ function salvarRenovacaoEtapaV2(clientId,etapaId){
 function renderCsKanban(ativos){
   const isCs=currentSystemUser&&currentSystemUser.level==='cs';
   const cols=CS_FASES.map(fase=>{
-    const list=ativos.filter(c=>(c.cs_fase||'f7')===fase.id);
+    const list=ativos.filter(c=>(c.cs_fase||'p5')===fase.id);
     return{fase,list};
   });
   return`<div>
@@ -10628,7 +10625,7 @@ function renderCsKanban(ativos){
 
 function openCsSetFaseModal(clientId){
   const c=clients.find(x=>x.id===clientId);if(!c)return;
-  const faseAtual=c.cs_fase||'f7';
+  const faseAtual=c.cs_fase||'p5';
   const body=`<div style="display:flex;flex-direction:column;gap:8px">
     <div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:8px">${c.company_name}</div>
     ${CS_FASES.map(f=>`
@@ -10646,8 +10643,8 @@ function openCsSetFaseModal(clientId){
     if(!sel)return;
     const novaFase=sel.value;
     const obs=document.getElementById('fase-obs')?.value||'';
-    const faseAnterior=c.cs_fase||'f7';
-    c.cs_fase=novaFase;
+    const faseAnterior=c.cs_fase||'p5';
+    _phaseSetBoth(c,novaFase);
     c.cs_fase_obs=obs;
     if(!c.cd_cs)c.cd_cs={};
     if(!c.cd_cs.fase_historico)c.cd_cs.fase_historico=[];
@@ -12712,7 +12709,7 @@ function applyBackup(json){
     if(!d.clients)throw new Error('Arquivo inválido — sem dados de clientes');
     const msg=`Restaurar backup?\n\nIsso substituirá TODOS os dados atuais:\n• ${d.clients?.length||0} clientes\n• ${d.revenues?.length||0} receitas\n• ${d.expenses?.length||0} despesas\n• ${d.leads?.length||0} leads\n\nExportado em: ${b.exported_at?new Date(b.exported_at).toLocaleString('pt-BR'):'data desconhecida'}`;
     if(!confirm(msg))return;
-    if(d.clients)clients=d.clients;
+    if(d.clients)clients=d.clients;migratePhases();
     if(d.revenues)revenues=d.revenues;
     if(d.expenses)expenses=d.expenses;
     if(d.goals)goals=d.goals;
