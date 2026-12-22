@@ -3167,6 +3167,50 @@ function farolRefreshAll(){
     }
   }catch(e){console.warn('farolRefreshAll',e)}
 }
+const _FAROL_META={baixo:{e:'🟢',l:'Saudável',c:'#16a34a'},medio:{e:'🟡',l:'Atenção',c:'#d97706'},alto:{e:'🔴',l:'Em risco',c:'#dc2626'}};
+function farolAplicar(clientId,nivel,motivo){
+  const i=clients.findIndex(x=>x.id===clientId);if(i<0)return;
+  const c=clients[i];
+  const anterior=farolOf(c)||'';
+  setFarol(c,nivel);
+  c.farol_log=[...(c.farol_log||[]),{date:new Date().toISOString(),by:currentSystemUser?.name||'—',from:anterior,nivel,motivo}];
+  c.cd_cs={...(c.cd_cs||{}),farol_justificativa:motivo,farol_ultima_revisao:new Date().toISOString().slice(0,10)};
+  saveAll();farolRefreshAll();
+  showToast((_FAROL_META[nivel]||{}).e+' Farol registrado');
+}
+// Pede o motivo por escrito antes de mudar a cor (obrigatório)
+function farolPedirMotivo(clientId,nivel,after){
+  const c=clients.find(x=>x.id===clientId);if(!c)return;
+  const m=_FAROL_META[nivel];if(!m)return;
+  document.getElementById('farol-motivo-ov')?.remove();
+  const ov=document.createElement('div');ov.id='farol-motivo-ov';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.innerHTML=`<div style="background:var(--surface);border-radius:14px;padding:22px;width:100%;max-width:440px;box-shadow:0 10px 40px rgba(0,0,0,.25)">
+    <div style="font-size:15px;font-weight:800;margin-bottom:4px">${m.e} Marcar ${_escAttr(c.company_name)} como ${m.l}</div>
+    <div style="font-size:12px;color:var(--text-3);margin-bottom:12px">Explique o motivo dessa cor. Fica registrado no histórico do cliente.</div>
+    <textarea id="farol-motivo-txt" class="inp" rows="4" placeholder="Ex: cliente reclamou do atendimento, resultados abaixo do esperado, elogiou a campanha..." style="width:100%;box-sizing:border-box;font-size:13px"></textarea>
+    <div id="farol-motivo-err" style="color:#dc2626;font-size:11px;min-height:16px;margin-top:4px"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">
+      <button class="btn btn-secondary" id="farol-motivo-cancel">Cancelar</button>
+      <button class="btn btn-primary" id="farol-motivo-ok">Salvar farol</button>
+    </div></div>`;
+  document.body.appendChild(ov);
+  const txt=ov.querySelector('#farol-motivo-txt');txt.focus();
+  ov.querySelector('#farol-motivo-cancel').onclick=()=>ov.remove();
+  ov.querySelector('#farol-motivo-ok').onclick=()=>{
+    const v=txt.value.trim();
+    if(v.length<5){ov.querySelector('#farol-motivo-err').textContent='Escreva o motivo (mínimo 5 caracteres).';return;}
+    ov.remove();farolAplicar(clientId,nivel,v);if(after)after();
+  };
+}
+function _farolLogHtml(c,max){
+  const log=[...(c.farol_log||[])].reverse().slice(0,max||50);
+  if(!log.length)return'<div style="font-size:12px;color:var(--text-3)">Nenhum registro ainda. Ao mudar a cor do farol, o motivo aparece aqui.</div>';
+  return log.map(l=>{const m=_FAROL_META[l.nivel]||{e:'⬜',l:'—',c:'#6b7280'};const d=new Date(l.date).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
+    return`<div style="padding:10px 12px;border-left:3px solid ${m.c};background:var(--surface-2);border-radius:8px;margin-bottom:8px">
+      <div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--text-3);margin-bottom:3px"><span style="font-weight:700;color:${m.c}">${m.e} ${m.l}</span><span>${d} · ${_escAttr(l.by||'')}</span></div>
+      <div style="font-size:13px;color:var(--text);white-space:pre-wrap">${_escAttr(l.motivo||'')}</div></div>`;}).join('');
+}
 function cdRenderFarolBadge(c){
   const farolMap={baixo:{emoji:'🟢',label:'Saudável',cor:'#16a34a',bg:'rgba(22,163,74,.12)'},medio:{emoji:'🟡',label:'Atenção',cor:'#d97706',bg:'rgba(217,119,6,.12)'},alto:{emoji:'🔴',label:'Em Risco',cor:'#dc2626',bg:'rgba(220,38,38,.12)'}};
   const fr=farolMap[farolOf(c)];
@@ -5216,7 +5260,7 @@ function saveClient(){
     status:document.getElementById('cf-status').value,
     relationship:document.getElementById('cf-rel').value,
     results:document.getElementById('cf-res').value,
-    churn_risk:document.getElementById('cf-churn').value,
+    churn_risk:document.getElementById('cf-churn').value,farol_log:existing?.farol_log||[],
     notes:document.getElementById('cf-notes').value,
     manager_id:managerId,
     manager:managerUser?.name||'',
@@ -7821,7 +7865,7 @@ function renderCdResumo(){
   const pendencias=c.cd_pendencias_head||[];
   const pendOpen=pendencias.filter(p=>!p.done).length;
   const r=c.cd_resumo||{};
-  const perfilHtml=_perfilSectionHtml(c);
+  const perfilHtml=_perfilSectionHtml(c)+`<div style="margin-top:16px"><div style="font-size:10px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.07em;margin-bottom:8px">🚦 Histórico do farol (motivos)</div>${_farolLogHtml(c,5)}</div>`;
   document.getElementById('cd-resumo-body').innerHTML=`
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px">
       <!-- PERFIL -->
@@ -8069,8 +8113,9 @@ function setClientPhase(phase){
 }
 function setCdStatus(status,el){
   const c=clients.find(x=>x.id===currentDetailClientId);if(!c)return;
+  farolPedirMotivo(c.id,_HEALTH_TO_FAROL[status],()=>{renderCdIdentificacao();renderCdResumo();});
+  return;
   setFarol(c,_HEALTH_TO_FAROL[status]);
-  saveAll();renderCdIdentificacao();
   cdRenderFarolBadge(c);
   showToast('Status atualizado');
 }
@@ -8808,8 +8853,7 @@ function openNewCsUser(){
 }
 
 function adminSetClientFarol(clientId,nivel){
-  const c=clients.find(x=>x.id===clientId);if(!c)return;
-  setFarol(c,nivel);saveAll();renderFarolAdmin();farolRefreshAll();showToast('Farol atualizado');
+  farolPedirMotivo(clientId,nivel,()=>renderFarolAdmin());
 }
 function adminSaveClientCsObs(clientId,val){
   const c=clients.find(x=>x.id===clientId);if(!c)return;
@@ -9578,11 +9622,9 @@ function renderCsFarol(ativos,hoje){
 }
 
 function csSetFarolStatus(clientId,nivel){
-  const c=clients.find(x=>x.id===clientId);if(!c)return;
-  setFarol(c,nivel);
-  saveAll();
-  farolRefreshAll();
-  showToast({baixo:'🟢 Marcado como saudável',medio:'🟡 Marcado como atenção',alto:'🔴 Marcado como em risco'}[nivel]);
+  farolPedirMotivo(clientId,nivel,()=>_csFarolRerender());
+}
+function _csFarolRerender(){
   // Atualiza APENAS o card deste cliente, sem re-renderizar tudo (evita bug de outros cards mudarem)
   const hoje=new Date();hoje.setHours(0,0,0,0);
   const _isCsU=currentSystemUser&&currentSystemUser.level==='cs';
@@ -9791,6 +9833,12 @@ function voltarParaCarteira(){
   );
 }
 
+function _escopoCsHtml(c){
+  const e=Array.isArray(c.cd_escopo)?c.cd_escopo:[];
+  const inc=e.filter(x=>x.included),exc=e.filter(x=>!x.included);
+  if(!inc.length)return'<div style="font-size:12px;color:var(--text-3)">Escopo ainda não definido pelo gestor.</div>';
+  return`<div style="display:flex;flex-wrap:wrap;gap:6px">${inc.map(x=>`<span style="font-size:12px;font-weight:600;padding:4px 11px;border-radius:20px;background:rgba(22,163,74,.1);color:#16a34a">✅ ${_escAttr(x.name)}</span>`).join('')}</div>${exc.length?`<div style="font-size:11px;color:var(--text-3);margin-top:10px">Não incluso: ${exc.map(x=>_escAttr(x.name)).join(', ')}</div>`:''}`;
+}
 function renderFichaCs(clientId,abaAtiva){
   const c=clients.find(x=>x.id===clientId);
   if(!c){voltarParaCarteira();return;}
@@ -9907,6 +9955,16 @@ function renderFichaCs(clientId,abaAtiva){
           <div style="background:var(--surface);border:1.5px solid var(--border);border-radius:12px;padding:20px">
             <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:-4px">🧭 Perfil do cliente</div>
             ${_perfilSectionHtml(c,true)}
+          </div>
+          <!-- Histórico do farol -->
+          <div style="background:var(--surface);border:1.5px solid var(--border);border-radius:12px;padding:20px">
+            <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:12px">🚦 Histórico do farol (motivos)</div>
+            ${_farolLogHtml(c,20)}
+          </div>
+          <!-- Escopo do projeto -->
+          <div style="background:var(--surface);border:1.5px solid var(--border);border-radius:12px;padding:20px">
+            <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:12px">📦 Escopo do projeto</div>
+            ${_escopoCsHtml(c)}
           </div>
           <!-- Tempo de contrato -->
           ${tempoContrato}
@@ -10085,12 +10143,7 @@ function csSetTierFicha(clientId,tierId){
 }
 
 function csFichaSetFarol(clientId,nivel){
-  const c=clients.find(x=>x.id===clientId);if(!c)return;
-  setFarol(c,nivel);
-  saveAll();
-  farolRefreshAll();
-  showToast({baixo:'🟢 Saudável',medio:'🟡 Atenção',alto:'🔴 Em risco'}[nivel]);
-  renderFichaCs(clientId,'info');
+  farolPedirMotivo(clientId,nivel,()=>renderFichaCs(clientId,'info'));
 }
 
 function csFichaEditarObs(clientId){
@@ -10465,7 +10518,10 @@ function saveCsClientModal(clientId){
   const npsVal=document.getElementById('csm-nps')?.value;
   if(npsVal!==''&&npsVal!==null&&npsVal!==undefined)cs.nps_atual=Number(npsVal);
   const obsVal=document.getElementById('csm-obs')?.value;if(obsVal!==undefined)cs.obs=obsVal;
-  const churnVal=document.getElementById('csm-churn')?.value;if(churnVal)setFarol(c,churnVal);
+  const churnVal=document.getElementById('csm-churn')?.value;
+  if(churnVal){const _ant=farolOf(c);setFarol(c,churnVal);
+    if(churnVal!==_ant){const _mt=(document.getElementById('csm-farol-justificativa')?.value||'').trim()||document.getElementById('csm-farol-motivo')?.value||'(sem motivo informado)';
+      c.farol_log=[...(c.farol_log||[]),{date:new Date().toISOString(),by:currentSystemUser?.name||'—',from:_ant,nivel:churnVal,motivo:_mt}];}}
   // Novos campos do farol
   const fMotivo=document.getElementById('csm-farol-motivo')?.value;if(fMotivo!==undefined)cs.farol_motivo=fMotivo;
   const fUlt=document.getElementById('csm-farol-ultima')?.value;if(fUlt)cs.farol_ultima_revisao=fUlt;
