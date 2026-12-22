@@ -7738,7 +7738,9 @@ function cdRenderPerfilBadge(c){
   const el=document.getElementById('cd-perfil-badge');if(!el)return;
   el.innerHTML=(c.perfil_tags||[]).map(t=>_perfilChip(t,true,false)).join('');
 }
-function _perfilSectionHtml(c){
+function _perfilId(){return window._perfilCS?window._csFichaClienteId:currentDetailClientId;}
+function _perfilSectionHtml(c,csCtx){
+  window._perfilCS=!!csCtx;
   const tags=c.perfil_tags||[];
   const custom=tags.filter(t=>!PERFIL_TAGS.some(x=>x.t===t));
   const chips=[...PERFIL_TAGS.map(x=>x.t),...custom].map(t=>_perfilChip(t,tags.includes(t),true)).join('');
@@ -7755,9 +7757,11 @@ function _perfilSectionHtml(c){
   </div>`;
 }
 function _updateClientPerfil(mut){
-  const i=clients.findIndex(x=>x.id===currentDetailClientId);if(i<0)return;
+  const id=_perfilId();
+  const i=clients.findIndex(x=>x.id===id);if(i<0)return;
   const c={...clients[i]};mut(c);clients[i]=c;
   saveAll();
+  if(window._perfilCS){renderFichaCs(id,'info');return;}
   renderCdResumo();
   cdRenderPerfilBadge(c);
 }
@@ -7770,12 +7774,12 @@ function addCustomPerfilTag(){
   _updateClientPerfil(c=>{const t=c.perfil_tags||[];if(!t.includes(v))c.perfil_tags=[...t,v];});
 }
 function saveClientObjetivo(v){
-  const i=clients.findIndex(x=>x.id===currentDetailClientId);if(i<0)return;
+  const i=clients.findIndex(x=>x.id===_perfilId());if(i<0)return;
   if((clients[i].objetivo_projeto||'')===v)return;
   clients[i]={...clients[i],objetivo_projeto:v};saveAll();showToast('Objetivo salvo');
 }
 function saveClientPerfilObs(v){
-  const i=clients.findIndex(x=>x.id===currentDetailClientId);if(i<0)return;
+  const i=clients.findIndex(x=>x.id===_perfilId());if(i<0)return;
   if((clients[i].perfil_obs||'')===v)return;
   clients[i]={...clients[i],perfil_obs:v};saveAll();
 }
@@ -9680,6 +9684,7 @@ function renderCsCarteira(ativos,hoje,filterKey){
             ${c.tier==='ouro'?'🥇':c.tier==='prata'?'🥈':c.tier==='bronze'?'🥉':''} ${c.company_name}
           </div>
           <div style="font-size:12px;color:var(--text-3)">${c.niche||'—'} · ${gestor}</div>
+          ${_perfilMini(c)}
         </div>
         <!-- Contrato + barra -->
         ${ctrato?`<div style="flex:0 0 200px">
@@ -9877,6 +9882,11 @@ function renderFichaCs(clientId,abaAtiva){
               <span style="font-size:15px;font-weight:700;color:var(--text)">Dados do cliente</span>
             </div>
             ${dadosGrid}
+          </div>
+          <!-- Perfil de atendimento -->
+          <div style="background:var(--surface);border:1.5px solid var(--border);border-radius:12px;padding:20px">
+            <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:-4px">🧭 Perfil do cliente</div>
+            ${_perfilSectionHtml(c,true)}
           </div>
           <!-- Tempo de contrato -->
           ${tempoContrato}
@@ -10256,6 +10266,7 @@ function openCsClientModal(clientId){
     <div style="background:var(--surface-2);border-radius:10px;padding:14px;margin-bottom:12px">
       <div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">📋 Informações do Cliente</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+        <div style="grid-column:1/-1">${(c.perfil_tags||[]).length?`<div style="display:flex;gap:4px;flex-wrap:wrap">${(c.perfil_tags||[]).map(t=>_perfilChip(t,true,false)).join('')}</div>`:''}${c.objetivo_projeto?`<div style="font-size:12px;margin-top:6px"><b>🎯 Objetivo:</b> ${_escAttr(c.objetivo_projeto)}</div>`:''}</div>
         <div><div style="font-size:10px;color:var(--text-3)">Nicho</div><div style="font-size:13px;font-weight:600;color:var(--text)">${c.niche||'—'}</div></div>
         <div><div style="font-size:10px;color:var(--text-3)">Gestora responsável</div><div style="font-size:13px;font-weight:600;color:var(--text)">${c.manager||'—'}</div></div>
         <div><div style="font-size:10px;color:var(--text-3)">Responsável no cliente</div><div style="font-size:13px;font-weight:600;color:var(--text)">${c.contact_name||'—'}</div></div>
